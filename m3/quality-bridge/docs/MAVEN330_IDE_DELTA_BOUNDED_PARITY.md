@@ -60,3 +60,31 @@ production Java is copied into the receiving repository.
 the source guard and all five SHA-256 manifest entries passed.
 The independent Maven #330 source execution, full TestKit, canonical
 OpenRewrite SDK replay, and human DCO remain pending.
+
+## Executed exact Maven #330 source-owner differential (November 30)
+
+After the initial five-file source proof, the actual original Maven
+`M3ExternalBuildService.java` (Git blob `38939b2c315457b320d62a839f5f39ed15a12a83`),
+`M3ExternalBuildWire.java` (`ff0aea70891d0cdd1bb10769ce3acc63fb1bd6de`),
+and Maven's **original test-only API markers**
+(`e2954e4983cdd5c8865ed181d4a1f449407e04e0`,
+`6dff585ab9fcafc9a0faa6e23877f5f10b5b027f`)
+were reconstructed byte-for-byte from immutable Maven #330 and compiled
+with the exact Gradle candidate codec (`3fb40a6e5fae7fd9ba6eede522b066d47556efe3`)
+using `javac --release 17 -Xlint:all,-serial -Werror`.
+
+**Executed:** the existing **806** original Maven-versus-Gradle checks PASS
+at `-Xmx64m`, `-Xmx96m`, and `-Xmx128m`.
+An additional **40,000 deterministic cross-owner comparisons** (20,815
+admitted, 19,185 refused) PASS at each of those three heap bounds. They
+cover exact encoded bytes, identities, change rows, valid Unicode and
+malformed/oversized/noncanonical headers, rows and paths.
+The new source-sealed `M3IdeDeltaMaven330DifferentialMain` is compiled only
+inside the exact Maven #330 source-qualified CI lane, **not** the normal
+Gradle test classpath. Its Git blob is `ff23f8b8b096aa5b5aa5043a802f6086602241cb`.
+The SHA-256 manifest now covers **six** source fixtures/files.
+
+This is real **original Maven source-compiled wire equivalence**;
+it is **not** a full Maven reactor, native Gradle TestKit run or
+OpenRewrite SDK execution. GitHub Actions for the current PR head had
+zero registered runs at the last check. Keep all integration/HOLD gates.
