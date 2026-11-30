@@ -19,6 +19,10 @@ once 'sh m3/quality-bridge/scripts/verify-ide-delta.sh'
 once 'verify-ide-wire.sh'
 once 'verify-original-wire-parity.sh'
 once 'M3IdeDeltaMaven330ParityMain.java'
+once 'M3IdeDeltaMaven330DifferentialMain.java'
+once 'java -Xmx64m -cp "$work" io.synexia.gradle.quality.M3IdeDeltaMaven330DifferentialMain'
+once 'java -Xmx96m -cp "$work" io.synexia.gradle.quality.M3IdeDeltaMaven330DifferentialMain'
+once 'java -Xmx128m -cp "$work" io.synexia.gradle.quality.M3IdeDeltaMaven330DifferentialMain'
 once 'java -Xmx128m -cp "$work" io.synexia.gradle.quality.M3IdeDeltaMaven330ParityMain'
 once "--tests '*M3IdeDeltaExportTaskTest'"
 once "--tests '*M3IdeDeltaReviewTaskTest' --rerun-tasks"
