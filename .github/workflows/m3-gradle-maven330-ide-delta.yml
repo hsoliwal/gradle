@@ -1,0 +1,87 @@
+# SPDX-License-Identifier: Apache-2.0
+name: M3 Gradle exact Maven 330 bounded IDE wire parity
+on:
+  pull_request:
+    paths:
+      - 'm3/quality-bridge/**'
+      - '.github/workflows/m3-gradle-maven330-ide-delta.yml'
+      - 'm3/MAVEN_GRADLE_CONVERGENCE.md'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-owned-ide-v1-parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        java: ['17', '21']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # original Gradle codec revision required
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - name: Refuse source drift before executing cross-fork code
+        run: |
+          sh m3/quality-bridge/scripts/verify-maven330-ide-delta-workflow.sh
+          sha256sum -c m3/quality-bridge/receipts/M3-IDE-DELTA-MAVEN330-20261130.sha256
+      - name: Execute original Gradle Java 17 v1 wire and bounds contracts
+        run: sh m3/quality-bridge/scripts/verify-ide-delta.sh
+      - name: Verify exact old-versus-new Gradle v1 source semantics
+        run: sh m3/quality-bridge/scripts/verify-ide-delta-legacy-diff.sh
+      - name: Checkout exact merged Maven 330 wire source and differential owner
+        uses: actions/checkout@v4
+        with:
+          repository: hsoliwal/maven
+          ref: 71bd6f108ab47bc64adbaf8bb0e135310fbc2f93
+          fetch-depth: 0
+          path: m3-maven-ide-owner
+          persist-credentials: false
+      - name: Verify original Maven 330 bounded and old-versus-new source contracts
+        run: |
+          test "$(git -C m3-maven-ide-owner rev-parse HEAD)" = 71bd6f108ab47bc64adbaf8bb0e135310fbc2f93
+          bash m3-maven-ide-owner/tools/m3-ide-bridge/verification/verify-ide-wire.sh
+          bash m3-maven-ide-owner/tools/m3-ide-bridge/verification/verify-original-wire-parity.sh
+      - name: Compile Maven core API wire and Gradle codec together at Java 17
+        run: |
+          set -eu
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          owner="m3-maven-ide-owner"
+          javac --release 17 -encoding UTF-8 -Xlint:all,-serial -Werror -d "$work" \
+            "$owner/tools/m3-ide-bridge/verification/stubs/org/apache/maven/api/Service.java" \
+            "$owner/tools/m3-ide-bridge/verification/stubs/org/apache/maven/api/annotations/Experimental.java" \
+            "$owner/api/maven-api-core/src/main/java/org/apache/maven/api/services/M3ExternalBuildService.java" \
+            "$owner/api/maven-api-core/src/main/java/org/apache/maven/api/services/M3ExternalBuildWire.java" \
+            m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3IdeDeltaWire.java \
+            m3/quality-bridge/verification/java/io/synexia/gradle/quality/M3IdeDeltaMaven330ParityMain.java
+          java -Xmx128m -cp "$work" io.synexia.gradle.quality.M3IdeDeltaMaven330ParityMain
+      - name: Run original Gradle native delta producer and reviewer TestKit
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace -p m3/quality-bridge test \
+            --tests '*M3IdeDeltaExportTaskTest' \
+            --tests '*M3IdeDeltaReviewTaskTest' --rerun-tasks
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          for name in ('M3IdeDeltaExportTaskTest', 'M3IdeDeltaReviewTaskTest'):
+              path = Path(f'm3/quality-bridge/build/test-results/test/TEST-io.synexia.gradle.quality.{name}.xml')
+              root = ET.parse(path).getroot()
+              cases = list(root.iter('testcase'))
+              assert cases, f'no executed tests: {name}'
+              for case in cases:
+                  assert not any(case.find(tag) is not None for tag in ('skipped', 'failure', 'error')), (name, case.attrib)
+              print(f'PASS: {name} ({len(cases)} non-skipped TestKit cases)')
+          PY
+      - name: Retain TestKit reports even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m3-ide-wire-maven330-jdk-${{ matrix.java }}
+          path: m3/quality-bridge/build/test-results/test/
+          if-no-files-found: warn

@@ -9,13 +9,15 @@ mkdir -p "$DEST"
 if command -v javac >/dev/null 2>&1; then
   javac --release 17 -encoding UTF-8 -Xlint:all -Werror -d "$DEST" \
     "$SOURCE/M3IdeDeltaWire.java" \
-    "$TEST/M3IdeDeltaWireContractMain.java"
+    "$TEST/M3IdeDeltaWireContractMain.java" \
+    "$TEST/M3IdeDeltaBoundsContractMain.java"
 else
-  # A reduced JDK might omit ct.sym or javac's executable: do not
-  # claim this fallback proves the --release 17 API surface.
+  # Reduced JDKs may lack ct.sym; this fallback does NOT prove --release 17.
   java -m jdk.compiler/com.sun.tools.javac.Main \
     -source 17 -target 17 -encoding UTF-8 -Xlint:all,-options -Werror -d "$DEST" \
     "$SOURCE/M3IdeDeltaWire.java" \
-    "$TEST/M3IdeDeltaWireContractMain.java"
+    "$TEST/M3IdeDeltaWireContractMain.java" \
+    "$TEST/M3IdeDeltaBoundsContractMain.java"
 fi
-java -cp "$DEST" io.synexia.gradle.quality.M3IdeDeltaWireContractMain
+java -Xmx96m -cp "$DEST" io.synexia.gradle.quality.M3IdeDeltaWireContractMain
+java -Xmx96m -cp "$DEST" io.synexia.gradle.quality.M3IdeDeltaBoundsContractMain

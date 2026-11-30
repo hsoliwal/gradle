@@ -21,6 +21,7 @@ import java.util.Objects;
 public final class M3IdeDeltaWire {
     public static final int MAX_BYTES = 8 * 1024 * 1024;
     private static final int MAX_CHANGES = 65_536;
+    private static final int MAX_LINE_CHARS = 4_096;
     private static final String MAGIC = "M3-IDE-DELTA-V1";
 
     public enum BuildKind { INCREMENTAL, AUTO, FULL, CLEAN }
@@ -68,9 +69,15 @@ public final class M3IdeDeltaWire {
                 .append("kind\t").append(packet.kind()).append('\n')
                 .append("complete\t").append(packet.complete()).append('\n');
         for (Change change : packet.changes()) {
+            // As in Maven #329, UTF-8 cannot be shorter than UTF-16 code units.
+            // Refuse before growing the intermediate builder, not afterwards.
+            int rowChars = "change\t".length() + change.kind().name().length()
+                    + 1 + change.path().length() + 1;
+            if (result.length() > MAX_BYTES - rowChars) {
+                throw new IllegalArgumentException("oversized delta");
+            }
             result.append("change\t").append(change.kind()).append('\t')
                     .append(change.path()).append('\n');
-            if (result.length() > MAX_BYTES) throw new IllegalArgumentException("oversized delta");
         }
         byte[] bytes = result.toString().getBytes(StandardCharsets.UTF_8);
         if (bytes.length > MAX_BYTES) throw new IllegalArgumentException("oversized delta");
@@ -86,16 +93,55 @@ public final class M3IdeDeltaWire {
         if (!decoded.endsWith("\n") || decoded.indexOf('\r') >= 0 || decoded.charAt(0) == '\ufeff') {
             throw new IOException("IDE delta requires canonical LF lines");
         }
-        String[] lines = decoded.split("\n", -1);
-        if (lines.length < 6 || !MAGIC.equals(lines[0])) throw new IOException("unknown IDE delta version");
-        String provider = field(lines[1], "provider");
-        String project64 = field(lines[2], "project64");
-        String kind = field(lines[3], "kind");
-        String complete = field(lines[4], "complete");
+        // Maven #329 uses a bounded cursor instead of splitting an entire 8 MiB
+        // untrusted packet into potentially hundreds of thousands of strings.
+        String[] headers = new String[5];
+        int cursor = 0;
+        for (int i = 0; i < headers.length; i++) {
+            int end = decoded.indexOf('\n', cursor);
+            if (end < 0 || end - cursor > MAX_LINE_CHARS) {
+                throw new IOException("unknown IDE delta version");
+            }
+            headers[i] = decoded.substring(cursor, end);
+            cursor = end + 1;
+        }
+        if (!MAGIC.equals(headers[0])) throw new IOException("unknown IDE delta version");
+        String provider = field(headers[1], "provider");
+        String project64 = field(headers[2], "project64");
+        String kind = field(headers[3], "kind");
+        String complete = field(headers[4], "complete");
         if (!("true".equals(complete) || "false".equals(complete))) {
             throw new IOException("invalid completeness claim");
         }
-        List<Change> changes = parseChanges(lines);
+        ArrayList<Change> changes = new ArrayList<>();
+        String previous = null;
+        while (cursor < decoded.length()) {
+            // Reject excess rows *before* constructing another Change.
+            if (changes.size() == MAX_CHANGES) throw new IOException("too many delta changes");
+            int end = decoded.indexOf('\n', cursor);
+            if (end < 0 || end - cursor > MAX_LINE_CHARS || !decoded.startsWith("change\t", cursor)) {
+                throw new IOException("invalid change row");
+            }
+            int kindStart = cursor + "change\t".length();
+            int separator = decoded.indexOf('\t', kindStart);
+            int extraSeparator = separator < 0 ? -1 : decoded.indexOf('\t', separator + 1);
+            if (separator <= kindStart || separator >= end
+                    || (extraSeparator >= 0 && extraSeparator < end)) {
+                throw new IOException("invalid change row");
+            }
+            try {
+                Change change = new Change(ChangeKind.valueOf(decoded.substring(kindStart, separator)),
+                        decoded.substring(separator + 1, end));
+                if (previous != null && previous.compareTo(change.path()) >= 0) {
+                    throw new IOException("changes must be unique and path-sorted");
+                }
+                changes.add(change);
+                previous = change.path();
+            } catch (IllegalArgumentException invalid) {
+                throw new IOException("malformed change row", invalid);
+            }
+            cursor = end + 1;
+        }
         try {
             Packet packet = new Packet(provider, parseProject(project64),
                     BuildKind.valueOf(kind), Boolean.parseBoolean(complete), changes);
@@ -104,21 +150,6 @@ public final class M3IdeDeltaWire {
         } catch (IllegalArgumentException invalid) {
             throw new IOException("malformed IDE delta", invalid);
         }
-    }
-
-    private static List<Change> parseChanges(String[] lines) throws IOException {
-        if (lines.length - 6 > MAX_CHANGES) throw new IOException("too many delta changes");
-        ArrayList<Change> changes = new ArrayList<>();
-        for (int n = 5; n < lines.length - 1; n++) {
-            String[] parts = lines[n].split("\t", -1);
-            if (parts.length != 3 || !"change".equals(parts[0])) throw new IOException("invalid change row");
-            try {
-                changes.add(new Change(ChangeKind.valueOf(parts[1]), parts[2]));
-            } catch (IllegalArgumentException invalid) {
-                throw new IOException("malformed change row", invalid);
-            }
-        }
-        return changes;
     }
 
     private static String decodeUtf8(byte[] bytes) throws IOException {
