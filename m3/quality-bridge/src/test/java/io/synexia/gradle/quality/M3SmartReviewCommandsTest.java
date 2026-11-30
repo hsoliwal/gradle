@@ -101,6 +101,26 @@ final class M3SmartReviewCommandsTest {
     }
 
     @Test
+    void optionalSemanticOperatorCatalogRequiresSourceBoundMachineEvidence() {
+        Map<String, String> options = agent();
+        options.put("--operator-catalog", "operators.tsv");
+        assertThrows(IllegalArgumentException.class,
+                () -> command(M3SmartReviewCommands.CODE_AGENT_MAIN, options, false));
+        options.put("--machine-evidence", "machine.tsv");
+        List<String> selected = command(M3SmartReviewCommands.CODE_AGENT_MAIN, options, false);
+        assertEquals("operators.tsv", selected.get(selected.indexOf("--operator-catalog") + 1));
+        assertTrue(selected.contains("--machine-evidence"));
+        assertEquals(selected, command(M3SmartReviewCommands.CODE_AGENT_MAIN, new TreeMap<>(options), false));
+        options.put("--operator-catalog", "bad\ncontrol.tsv");
+        assertThrows(IllegalArgumentException.class,
+                () -> command(M3SmartReviewCommands.CODE_AGENT_MAIN, options, false));
+        options.put("--operator-catalog", "operators.tsv");
+        options.put("--phase", "pre-build");
+        assertThrows(IllegalArgumentException.class,
+                () -> command(M3SmartReviewCommands.BUILD_HOOK_MAIN, options, false));
+    }
+
+    @Test
     void unknownCommandsControlCharactersAndUnboundedTimeoutsAreRefused() {
         Map<String, String> options = base();
         options.put("--phase", "pre-build");
