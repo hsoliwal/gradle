@@ -1,4 +1,4 @@
 # Sealed Maven330 bounded IDE delta receiver Java sources
 79598ea793cf289505dacac812ecc763fa298de3ad69c1b31aa01610d0264b98  m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3IdeDeltaWire.java
 717938a62a2c0beb121eb6cea37365f606166dcf304ac98b935f538e0ba101b1  m3/quality-bridge/src/test/java/io/synexia/gradle/quality/M3IdeDeltaBoundsContractMain.java
-eb21b7cf60e138b913d3f1791f947b9190995a6d4cf90931d6e5e927de115787  m3/quality-bridge/src/test/java/io/synexia/gradle/quality/M3IdeDeltaMaven330ParityMain.java
+eb21b7cf60e138b913d3f1791f947b9190995a6d4cf90931d6e5e927de115787  m3/quality-bridge/verification/java/io/synexia/gradle/quality/M3IdeDeltaMaven330ParityMain.java

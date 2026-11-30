@@ -54,7 +54,7 @@ jobs:
             "$owner/api/maven-api-core/src/main/java/org/apache/maven/api/services/M3ExternalBuildService.java" \
             "$owner/api/maven-api-core/src/main/java/org/apache/maven/api/services/M3ExternalBuildWire.java" \
             m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3IdeDeltaWire.java \
-            m3/quality-bridge/src/test/java/io/synexia/gradle/quality/M3IdeDeltaMaven330ParityMain.java
+            m3/quality-bridge/verification/java/io/synexia/gradle/quality/M3IdeDeltaMaven330ParityMain.java
           java -Xmx128m -cp "$work" io.synexia.gradle.quality.M3IdeDeltaMaven330ParityMain
       - name: Run original Gradle native delta producer and reviewer TestKit
         run: |
