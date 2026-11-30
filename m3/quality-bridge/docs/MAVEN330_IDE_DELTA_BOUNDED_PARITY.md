@@ -38,3 +38,25 @@ Do not treat merged code, authored CI, synthetic test fixtures or JDK
 compilation alone as a completed OpenRewrite SDK replay or Maven/Gradle
 CI acceptance. Full SDK fixed-point, human DCO/licensing, whole-history
 and cross-platform Eclipse/PDE remain pending. Keep draft/HOLD.
+
+## Exact historical Gradle regression in CI (November 30)
+
+The historical Gradle codec at `85043e9f76bd72652a83eff1092d7c387c85e080`
+is read with `git show` from full checkout history, and its Git blob must
+match `7f3c42fbee79a4383b4fb5eec2019ef9216c3283`.
+The original class is renamed only in an isolated temporary directory.
+The checked-in `M3IdeDeltaRegressionDiffMain` runs **5,606 fixed-seed
+valid/invalid inputs**, comparing acceptance, v1 bytes, provider/project
+identities and row semantics, at both `-Xmx64m` and `-Xmx96m`.
+
+The new `verify-ide-delta-legacy-diff.sh` refuses source drift, a
+missing test, and incorrect original Git blobs. The optional exact-hash
+local override `M3_GRADLE_V1_BASELINE_FILE` supports offline source
+qualification; it is not set in the hosted workflow, which fetches
+the original Gradle commit with `fetch-depth: 0`. No historical
+production Java is copied into the receiving repository.
+
+**Actually executed locally:** 5,606 comparisons at each heap size;
+the source guard and all five SHA-256 manifest entries passed.
+The independent Maven #330 source execution, full TestKit, canonical
+OpenRewrite SDK replay, and human DCO remain pending.

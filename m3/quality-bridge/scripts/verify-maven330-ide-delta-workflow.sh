@@ -13,7 +13,8 @@ once() {
 }
 once "java: ['17', '21']"
 once 'ref: 71bd6f108ab47bc64adbaf8bb0e135310fbc2f93'
-once 'fetch-depth: 0'
+once 'fetch-depth: 0 # original Gradle codec revision required'
+once 'sh m3/quality-bridge/scripts/verify-ide-delta-legacy-diff.sh'
 once 'sh m3/quality-bridge/scripts/verify-ide-delta.sh'
 once 'verify-ide-wire.sh'
 once 'verify-original-wire-parity.sh'

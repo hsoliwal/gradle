@@ -1,4 +1,6 @@
-# Sealed Maven330 bounded IDE delta receiver Java sources
+# Exact Gradle source and historic regression byte custody: excludes manifest itself
+5b4962ef47149925e61954365a237724bd8bc26607244e4f7b7c9bdb4cc8f381  m3/quality-bridge/scripts/verify-ide-delta-legacy-diff.sh
 79598ea793cf289505dacac812ecc763fa298de3ad69c1b31aa01610d0264b98  m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3IdeDeltaWire.java
 717938a62a2c0beb121eb6cea37365f606166dcf304ac98b935f538e0ba101b1  m3/quality-bridge/src/test/java/io/synexia/gradle/quality/M3IdeDeltaBoundsContractMain.java
 eb21b7cf60e138b913d3f1791f947b9190995a6d4cf90931d6e5e927de115787  m3/quality-bridge/verification/java/io/synexia/gradle/quality/M3IdeDeltaMaven330ParityMain.java
+f2b534da686a1c656d5220b8fed2d6133effc76251c801d1c59ccdc934d5e441  m3/quality-bridge/verification/java/io/synexia/gradle/quality/M3IdeDeltaRegressionDiffMain.java
