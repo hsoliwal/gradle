@@ -15,6 +15,7 @@ once 'ref: 207f57ca92b7a97a8525dd84b11dbb82e9c2a218'
 once 'M3_OPERATOR_JAVA21=%s'
 once 'sha256sum -c m3/quality-bridge/receipts/M3-OPERATOR-CATALOG-20261130.sha256'
 once 'M3_OPERATOR_MAVEN_JAR:'
+once 'sh m3/quality-bridge/scripts/verify-maven320-operator-args.sh'
 once "--tests '*M3SmartReviewCommandsTest'"
 once "--tests '*M3SmartReviewRealEngineTest.maven320OperatorHintsRemainSourceBoundWithoutExecution'"
 once "--tests '*M3SmartReviewRealEngineTest.maven320OperatorCatalogCannotBeSubmittedWithoutMachineLedger'"

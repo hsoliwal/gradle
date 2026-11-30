@@ -26,6 +26,8 @@ jobs:
         run: |
           sh m3/quality-bridge/scripts/verify-maven320-operator-workflow.sh
           sha256sum -c m3/quality-bridge/receipts/M3-OPERATOR-CATALOG-20261130.sha256
+      - name: Verify original Gradle source-locked operator argv under Java 17
+        run: sh m3/quality-bridge/scripts/verify-maven320-operator-args.sh
       - name: Checkout original merged Maven 320 owner
         uses: actions/checkout@v4
         with:
