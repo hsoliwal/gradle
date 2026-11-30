@@ -34,7 +34,7 @@ public final class M3SmartReviewCommands {
     private static final Set<String> HOOK = Set.of("--phase", "--build-outcome", "--log-file",
             "--require-atom-pattern", "--preparation-required", "--summarizer", "--summarizer-timeout-seconds");
     private static final Set<String> AGENT = Set.of("--recipe-catalog", "--machine-evidence",
-            "--require-machine-evidence", "--candidate-file");
+            "--require-machine-evidence", "--operator-catalog", "--candidate-file");
     private static final Set<String> NATIVE = Set.of("--chrome-llm-jar", "--llama-bin", "--jni-lib", "--model");
 
     private M3SmartReviewCommands() {}
@@ -111,6 +111,7 @@ public final class M3SmartReviewCommands {
             required(options, "--atom-pattern-manifest");
             required(options, "--recipe-catalog");
             if (bool(options, "--require-machine-evidence")) required(options, "--machine-evidence");
+            if (options.containsKey("--operator-catalog")) required(options, "--machine-evidence");
             if (options.containsKey("--candidate-file") && !backend.equals("none")) {
                 throw new IllegalArgumentException("a candidate file and native model are exclusive");
             }

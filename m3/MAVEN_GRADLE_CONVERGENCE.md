@@ -399,3 +399,13 @@ supplies the original JDK 21 executable explicitly. No Maven Java17 bytecode
 or toolchain compatibility is claimed; exact Java test Git blob:
 `283def6a2240132a7414ecdef903b6c8eb85fc18`. Canonical fourth recipe stage:
 `jdk21-producer-gradle17-consumer.yml` in Synexia #19428.
+
+### 2026-11-30 — Maven #320 semantic operator catalogue
+
+The original Maven `MachineOperatorCatalog` is now consumable by the
+opt-in Gradle `m3CodeAgent` task only with a declared independently
+validated machine-evidence ledger. This is source-bound `REVIEW_ONLY`
+classification, not a new matcher, ABI proof, or recipe execution.
+See `m3/quality-bridge/docs/MAVEN320_SEMANTIC_OPERATOR_PARITY.md`.
+The new Java21 Maven producer / JDK17+21 Gradle consumer CI remains
+unexecuted until real hosted acceptance is recorded.

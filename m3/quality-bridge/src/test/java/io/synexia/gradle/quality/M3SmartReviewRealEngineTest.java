@@ -304,6 +304,88 @@ final class M3SmartReviewRealEngineTest {
         return "\"" + path.toAbsolutePath().normalize().toString().replace("\"", "\\\"") + "\"";
     }
 
+    /** Source-owned Maven #320 semantic labels remain review-only under Gradle. */
+    @Test
+    void maven320OperatorHintsRemainSourceBoundWithoutExecution() throws Exception {
+        Path java21 = originalOperatorJava21();
+        String selectedJar = System.getenv("M3_OPERATOR_MAVEN_JAR");
+        assumeTrue(selectedJar != null && !selectedJar.isBlank(), "original Maven #320 JAR required");
+        String engine = System.getenv("M3_SMART_BUILDER_JAR");
+        assertTrue(engine != null && !engine.isBlank());
+        assertEquals(Path.of(selectedJar).toRealPath(), Path.of(engine).toRealPath());
+
+        setup(operatorTaskConfiguration(java21, true));
+        String originalSource = writeSyntheticReceipts();
+        writeOperatorReceipts(originalSource);
+        String success = runner("m3CodeAgent").build().getOutput();
+        assertTrue(success.contains("BUILD SUCCESSFUL"), success);
+        String report = Files.readString(root.resolve("build/m3-smart/code-agent.json"));
+        assertTrue(report.contains("\"semanticOperatorFacts\":"), report);
+        assertTrue(report.contains("\"operatorHints\":1"), report);
+        assertTrue(report.contains("\"authority\":\"REVIEW_ONLY\""), report);
+        assertTrue(report.contains("\"semanticProofAuthenticated\":false"), report);
+        assertTrue(report.contains("\"promotionAuthority\":false"), report);
+        assertTrue(report.contains("\"recipeExecuted\":false"), report);
+        assertEquals(originalSource, Files.readString(root.resolve("src/Example.java")));
+
+        // The source-owning Maven catalogue parser must refuse unsorted labels.
+        Path operators = root.resolve("receipts/operators.tsv");
+        Files.writeString(operators, Files.readString(operators)
+                + "aaa-late\tFOLD\tLOGIC\t" + "c".repeat(64) + "\n");
+        String refused = runner("m3CodeAgent").buildAndFail().getOutput();
+        assertTrue(refused.contains("M3 code-agent refused"), refused);
+        assertFalse(Files.readString(root.resolve("build/m3-smart/code-agent.json"))
+                .contains("\"recipeExecuted\":true"));
+    }
+
+    @Test
+    void maven320OperatorCatalogCannotBeSubmittedWithoutMachineLedger() throws Exception {
+        Path java21 = originalOperatorJava21();
+        setup(operatorTaskConfiguration(java21, false));
+        writeSyntheticReceipts();
+        Files.writeString(root.resolve("receipts/operators.tsv"),
+                "operator_id\tfamily\tmatch_kind\tfingerprint_sha256\n"
+                + "fold-sum\tFOLD\tLOGIC\t" + "c".repeat(64) + "\n");
+        String refused = runner("m3CodeAgent").buildAndFail().getOutput();
+        assertTrue(refused.contains("missing M3 review option: --machine-evidence"), refused);
+        assertFalse(Files.exists(root.resolve("build/m3-smart/code-agent.json")));
+    }
+
+    private static Path originalOperatorJava21() throws Exception {
+        String supplied = System.getenv("M3_OPERATOR_JAVA21");
+        assumeTrue(supplied != null && !supplied.isBlank(),
+                "source-built Maven #320 requires an explicit JDK21 executable");
+        Path java = Path.of(supplied).toAbsolutePath().normalize();
+        assertTrue(Files.isRegularFile(java), "source-built Maven JDK21 must exist");
+        return java;
+    }
+
+    private static String operatorTaskConfiguration(Path java21, boolean withMachineLedger) {
+        String selected = java21.toString().replace("\\", "\\\\").replace("'", "\\'");
+        return "tasks.named('m3CodeAgent') {\n"
+                + "  javaExecutable.set('" + selected + "')\n"
+                + "  sourceRoot.set(layout.projectDirectory.dir('src'))\n"
+                + "  preparationReport.set(layout.projectDirectory.file('receipts/preparation.json'))\n"
+                + "  atomPatternManifest.set(layout.projectDirectory.file('receipts/atoms.tsv'))\n"
+                + "  recipeCatalog.set(layout.projectDirectory.file('receipts/recipes.tsv'))\n"
+                + (withMachineLedger
+                    ? "  machineEvidence.set(layout.projectDirectory.file('receipts/machine.tsv'))\n" : "")
+                + "  operatorCatalog.set(layout.projectDirectory.file('receipts/operators.tsv'))\n"
+                + "}\n";
+    }
+
+    private void writeOperatorReceipts(String source) throws Exception {
+        String logic = "c".repeat(64);
+        Files.writeString(root.resolve("receipts/machine.tsv"),
+                "source_path\tsource_sha256\tatom_id\tstructural_sha256\tlogic_sha256"
+                + "\tsimhash64\tcontract_sha256\n"
+                + "Example.java\t" + hash(source) + "\tatom-one\t" + "a".repeat(64)
+                + "\t" + logic + "\t0000000000000000\t" + "d".repeat(64) + "\n");
+        Files.writeString(root.resolve("receipts/operators.tsv"),
+                "operator_id\tfamily\tmatch_kind\tfingerprint_sha256\n"
+                + "fold-sum\tFOLD\tLOGIC\t" + logic + "\n");
+    }
+
     private void setup(String configuration) throws Exception {
         String supplied = System.getenv("M3_SMART_BUILDER_JAR");
         assumeTrue(supplied != null && !supplied.isBlank(), "requires the original Maven smart-builder JAR");

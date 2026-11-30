@@ -34,6 +34,8 @@ import org.gradle.api.tasks.UntrackedTask;
 public abstract class M3CodeAgentTask extends M3SmartReviewTask {
     @InputFile @PathSensitive(PathSensitivity.NONE) public abstract RegularFileProperty getRecipeCatalog();
     @Optional @InputFile @PathSensitive(PathSensitivity.NONE) public abstract RegularFileProperty getMachineEvidence();
+    /** Optional Maven-owned semantic operator hints; no semantic or recipe promotion authority. */
+    @Optional @InputFile @PathSensitive(PathSensitivity.NONE) public abstract RegularFileProperty getOperatorCatalog();
     @Optional @InputFile @PathSensitive(PathSensitivity.NONE) public abstract RegularFileProperty getCandidateFile();
     @Input public abstract Property<Boolean> getRequireMachineEvidence();
 
@@ -44,6 +46,7 @@ public abstract class M3CodeAgentTask extends M3SmartReviewTask {
             Map<String, String> options = reviewOptions();
             localInput(options, "--recipe-catalog", getRecipeCatalog(), 65_536);
             localInput(options, "--machine-evidence", getMachineEvidence(), 2_097_152);
+            localInput(options, "--operator-catalog", getOperatorCatalog(), 65_536);
             localInput(options, "--candidate-file", getCandidateFile(), 8_192);
             options.put("--require-machine-evidence", Boolean.toString(getRequireMachineEvidence().get()));
             runReview(M3SmartReviewCommands.CODE_AGENT_MAIN, options);

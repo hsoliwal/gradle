@@ -1,0 +1,10 @@
+# SHA-256 custody of Maven #320 source-owned operator catalogue Gradle receiving files
+5e0b4c2e204213399de5cd6ccf29c6391fce5408cdc82c7688da4977c21594b7  .github/workflows/m3-gradle-maven320-operator-catalog.yml
+6691560af243d1a4c1efd50d95b5354ce96a5ff8caac609ef752021317c2aa33  m3/MAVEN_GRADLE_CONVERGENCE.md
+157a5af99913b9bff2ea98cb853bb11ef5118ccd7a21f12c27142cf3c28b5690  m3/quality-bridge/docs/MAVEN320_SEMANTIC_OPERATOR_PARITY.md
+f4923f87fd42a1eb60a6c2854793b39c3bfa5d0427185c68aed1b20cf3c3ace2  m3/quality-bridge/scripts/verify-maven320-operator-args.sh
+cf9fd7cf326455af23f8d46c6e23bf55770aaecf75b20a7b920a78a34e6aec4d  m3/quality-bridge/scripts/verify-maven320-operator-workflow.sh
+8a9ad21821564576e43bc6ca1b41b792e56e77641b2e35e3665106e2443e3b73  m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3CodeAgentTask.java
+62c4e9328859ba5152e19c8085cacd682d8bda0472eeee1ec773bacc058b49a6  m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3SmartReviewCommands.java
+bb95b8e6ab11f7d5dff45e66842cea2f8e59374f3c602755a0e19e478252c394  m3/quality-bridge/src/test/java/io/synexia/gradle/quality/M3SmartReviewCommandsTest.java
+ee1f2ed06b6535e657071bafd0de7549e72dfda1c7601a739f728c1b3c3d1e6f  m3/quality-bridge/src/test/java/io/synexia/gradle/quality/M3SmartReviewRealEngineTest.java
