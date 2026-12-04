@@ -6,6 +6,7 @@ package io.synexia.gradle.quality;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.AbstractList;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -39,6 +40,35 @@ public final class M3IdeDeltaBoundsContractMain {
         maximal.add(new M3IdeDeltaWire.Change(M3IdeDeltaWire.ChangeKind.MODIFIED, "src/p65536.java"));
         refuse(() -> new M3IdeDeltaWire.Packet("gradle", "root::child",
                 M3IdeDeltaWire.BuildKind.AUTO, false, maximal), "oversized change collection");
+
+        List<M3IdeDeltaWire.Change> untrusted = new AbstractList<>() {
+            @Override public int size() { return 65_537; }
+            @Override public M3IdeDeltaWire.Change get(int index) {
+                throw new AssertionError("over-budget list content must not be traversed");
+            }
+            @Override public Object[] toArray() {
+                throw new AssertionError("over-budget list must not be copied");
+            }
+        };
+        refuse(() -> new M3IdeDeltaWire.Packet("gradle", "root::child",
+                M3IdeDeltaWire.BuildKind.AUTO, false, untrusted), "pre-copy reported-size refusal");
+
+        M3IdeDeltaWire.Change first = new M3IdeDeltaWire.Change(
+                M3IdeDeltaWire.ChangeKind.ADDED, "src/A.java");
+        List<M3IdeDeltaWire.Change> inconsistent = new AbstractList<>() {
+            @Override public int size() { return 1; }
+            @Override public M3IdeDeltaWire.Change get(int index) {
+                if (index == 0) return first;
+                throw new IndexOutOfBoundsException(index);
+            }
+            @Override public Object[] toArray() {
+                Object[] actual = new Object[65_537];
+                Arrays.fill(actual, first);
+                return actual;
+            }
+        };
+        refuse(() -> new M3IdeDeltaWire.Packet("gradle", "root::child",
+                M3IdeDeltaWire.BuildKind.AUTO, false, inconsistent), "post-copy inconsistent-list refusal");
 
         String header = "M3-IDE-DELTA-V1\nprovider\t" + "x".repeat(4_097)
                 + "\nproject64\tcm9vdA\nkind\tAUTO\ncomplete\tfalse\n";

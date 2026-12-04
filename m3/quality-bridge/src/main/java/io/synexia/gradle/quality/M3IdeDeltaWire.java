@@ -41,6 +41,8 @@ public final class M3IdeDeltaWire {
             checkProject(project);
             Objects.requireNonNull(kind, "build kind");
             Objects.requireNonNull(changes, "changes");
+            // Reject a reported over-budget collection before visiting or copying it.
+            if (changes.size() > MAX_CHANGES) throw new IllegalArgumentException("delta row budget");
             changes = List.copyOf(changes);
             if (complete && (kind == BuildKind.FULL || kind == BuildKind.CLEAN)) {
                 throw new IllegalArgumentException("FULL/CLEAN cannot claim complete deltas");
