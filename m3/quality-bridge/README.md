@@ -1,6 +1,11 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # M3 Gradle quality and polyglot bridge (experimental)
 
+**Current static-analysis source/release checkpoint (5 December 2026):**
+[Gradle consumer source ledger](docs/M3-STATIC-ANALYSIS-CONSUMER-20261205.md)
+and the [Maven canonical source/admission ledger](https://github.com/hsoliwal/maven/blob/master/docs/M3-STATIC-ANALYSIS-RELEASE-LEDGER-20261205.md).
+Source presence and merged history are not current-master CI acceptance.
+
 An **additive standalone Gradle plugin** in the existing Gradle fork. It does not
 modify Gradle's default task scheduler, build cache, artifact resolution, toolchains,
 configuration cache, Java compiler or existing OpenRewrite/CodeQL behavior.
