@@ -119,7 +119,7 @@ tasks.named('m3NormalizeAnalyzerXml') {
 }
 """, encoding='utf-8')
         engine, adapter = jars['m3-polyglot-maven-plugin'], jars['m3-analyzer-report-adapter']
-        g = [gradle / 'gradlew', '--no-daemon', '--no-build-cache', '--console=plain', '-p', work,
+        g = [gradle / 'gradlew', '--no-daemon', '--no-build-cache', '--stacktrace', '--console=plain', '-p', work,
              '-PbridgeDir=' + str(gradle / 'm3/quality-bridge'), '-PengineJar=' + str(engine), '-PadapterJar=' + str(adapter), '-PjavaPath=' + str(java)]
         ep, ap = '-PengineSha=' + digest(engine), '-PadapterSha=' + digest(adapter)
         run('plan', [*g, ep, ap, 'm3PolyglotPlan']); require(not via.exists(), 'plan executed')
@@ -142,6 +142,8 @@ tasks.named('m3NormalizeAnalyzerXml') {
         require(all(x in (work/'direct.tsv').read_text() for x in ('M3-STATIC-ANALYSIS-V1','PARTIAL','CodeQL','WARNING')), 'SARIF status or finding lost')
         receipt['sarif_sha256'] = sha
         receipt['lanes']['synthetic_sarif'] = 'PASS'
+        for name in ('gradle.tsv', 'gradle.sha256'):
+            shutil.copyfile(work / name, work / ('accepted-' + name))
         # Original Maven #370 must refuse an alias even when its target is project-local.
         real = work/'real'; real.mkdir(); shutil.copyfile(original, real/'fixture.sarif')
         (work/'alias').symlink_to(real, target_is_directory=True)

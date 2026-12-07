@@ -450,4 +450,6 @@ jobs:
             ${{ runner.temp }}/m3-live-crossfork-20261207/via-gradle/*.tsv
             ${{ runner.temp }}/m3-live-crossfork-20261207/direct.tsv
             ${{ runner.temp }}/m3-live-crossfork-20261207/direct.sha256
+            ${{ runner.temp }}/m3-live-crossfork-20261207/accepted-gradle.tsv
+            ${{ runner.temp }}/m3-live-crossfork-20261207/accepted-gradle.sha256
           if-no-files-found: warn
