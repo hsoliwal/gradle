@@ -2,6 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Contributors to the Synexia Project (M3)
 # SPDX-License-Identifier: Apache-2.0
 """Qualify the existing Maven CodeClustering/LSP and SARIF owners through Gradle."""
+import base64
 import hashlib
 import json
 import os
@@ -22,6 +23,30 @@ MODULES = {'code-clustering': 'maven-code-clustering-plugin', 'code-clustering-l
            'm3-polyglot-maven-plugin': 'm3-polyglot-maven-plugin', 'm3-analyzer-report-adapter': 'm3-analyzer-report-adapter'}
 
 
+MAVEN_BLOBS = {
+    'tools/code-clustering/src/main/java/org/apache/maven/plugins/clustering/CodeClustering.java': 'ddb778f5e143bcbb0b35e46ca8dfcfdfc61e77b4',
+    'tools/code-clustering/src/main/java/org/apache/maven/plugins/clustering/PlaneTables.java': '174290bff8585db56e413eaeafe5fea08b056d27',
+    'tools/code-clustering-lsp/src/main/java/org/apache/maven/plugins/clustering/lsp/LspFrontEnd.java': '0792dfc155a08a7bbcd454da37d64b16d9cedd06',
+    'tools/code-clustering-lsp/src/main/java/org/apache/maven/plugins/clustering/lsp/LspSession.java': 'da34e093517542bcce3ccd6667f783bbaae8eeec',
+    'tools/m3-analyzer-report-adapter/src/main/java/io/synexia/maven/analysis/NormalizeCli.java': 'a7972988d0c39b1615a7afeeb933a391162d9487',
+    'tools/m3-analyzer-report-adapter/src/main/java/io/synexia/maven/analysis/AnalyzerXmlNormalizer.java': '5b5d8b499f115279617a3f5a56100e389130f29c',
+    'tools/m3-analyzer-report-adapter/src/main/java/io/synexia/maven/analysis/SarifJsonReader.java': '09417a388ecf483c18650fb1241afd8f66871b77',
+    'tools/m3-analyzer-report-adapter/src/test/resources/sarif/basic.sarif': 'd2ffacd851ecb8d38d2246565ceb1235388f1096',
+    'tools/m3-polyglot-maven-plugin/src/main/java/io/synexia/maven/polyglot/TaskRunner.java': 'd5d278728c56a85f59b07f0a63a88ac6979a1a40',
+    'tools/m3-polyglot-maven-plugin/src/main/java/io/synexia/maven/polyglot/TaskManifest.java': '6553849908c678bd8b998b4fab96294fa5b73801',
+}
+
+GRADLE_BLOBS = {
+    'gradlew': '203529cbc6f40b75a82fe2b6a6e3f8d5bc2efd55',
+    'gradle/wrapper/gradle-wrapper.properties': 'bdc1ff0ac9436f4bd4b16d230d99864e7b0503de',
+    'm3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3QualityPlugin.java': 'aabb6985ef91d67a9a77c928e200cc5931cab33b',
+    'm3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3PolyglotManifestTask.java': '3324328b8ba82b79ad9d911085acc60d13c96dc2',
+    'm3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3PolyglotCommands.java': '0ff1544e6698c138112e5325d968c0a69f9d8b53',
+    'm3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3NormalizeAnalyzerXmlTask.java': '7b4ad02424abd89350470ee760dd9d94d0e605b2',
+    'm3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3AnalysisV1.java': 'b5a6c26ff793ace834b35a9ec449fb05812b1550',
+    'm3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3AnalyzerAdapterCommands.java': '3e80d77a9e0a58cf47bd355a6f773ae567e0a1c0',
+}
+
 def require(ok, reason):
     if not ok:
         raise RuntimeError(reason)
@@ -32,9 +57,50 @@ def digest(path):
         return hashlib.file_digest(f, 'sha256').hexdigest()
 
 
-def lsp(log):
-    require(re.search(r'language server cdt\b[^\r\n]*:\s*1 files,\s*[1-9][0-9]* atoms', log), 'real CDT receipt missing')
+def lsp(log, executable=None):
+    # The original LspFrontEnd prints its List<String> command. Match the
+    # complete command, not an executable substring or a success-like log.
+    matches = re.findall(r'language server cdt\s+\[([^\r\n]*)\]:\s*1 files,\s*([1-9][0-9]*) atoms\s*$', log, re.MULTILINE)
+    require(len(matches) == 1, 'exactly one real CDT receipt required')
+    if executable is not None:
+        require(matches[0][0] == str(executable), 'CDT executable identity mismatch')
     require('files go to the built-in front ends' not in log and not re.search(r'language server cdt\b[^\r\n]*failed', log), 'LSP fallback')
+
+
+def sarif_oracle(work):
+    """One exact source-owned fixture, not a replacement SARIF parser."""
+    expected = ('M3-STATIC-ANALYSIS-V1\nstatus\tPARTIAL\n'
+                'rule\tseverity\tpath\tline\tcolumn\tmessage64\n'
+                'CodeQL.java/demo-rule\tWARNING\tsrc/main/java/io/synexia/maven/analysis/NormalizeCli.java\t1\t1\t'
+                + base64.urlsafe_b64encode(b'Original CodeQL demo warning').decode('ascii').rstrip('=') + '\n').encode('utf-8')
+    for owner in ('direct', 'gradle'):
+        report, sidecar = work / (owner + '.tsv'), work / (owner + '.sha256')
+        require(report.read_bytes() == expected, 'SARIF exact fixture mismatch: ' + owner)
+        require(sidecar.read_text(encoding='utf-8').strip() == digest(report), 'SARIF digest mismatch: ' + owner)
+    return digest(work / 'direct.tsv')
+
+
+def git(root, *args):
+    return subprocess.check_output(['git', '-C', str(root), *args], text=True).strip()
+
+
+def verify_checkout(root, revision=None, blobs=None):
+    actual = git(root, 'rev-parse', 'HEAD')
+    require(revision is None or actual == revision, 'wrong source head: ' + str(root))
+    require(not git(root, 'status', '--porcelain', '--untracked-files=all'), 'dirty or untracked source: ' + str(root))
+    require(not git(root, 'clean', '-ndx'), 'ignored/generated files in sealed source: ' + str(root))
+    for name, expected in (blobs or {}).items():
+        require(git(root, 'rev-parse', 'HEAD:' + name) == expected, 'source owner blob mismatch: ' + name)
+    return actual
+
+
+def assert_plan_cache(log):
+    require(re.search(r'(?m)^\s*(?:Reusing configuration cache\.|Configuration cache entry reused\.)\s*$', log),
+            'no native Gradle configuration-cache reuse receipt')
+
+
+def assert_no_outputs(work, *names):
+    require(all(not (work / n).exists() and not (work / n).is_symlink() for n in names), 'unexpected output: ' + ', '.join(names))
 
 
 def manifest(java, args):
@@ -56,7 +122,8 @@ def compare(left, right):
 def qualify(maven, gradle, work):
     work.mkdir()  # fresh, never admit old reports
     receipt = {'maven': MAVEN, 'status': 'HOLD', 'lanes': {}, 'real_codeql_scan': 'NOT_RUN'}
-    env = {k: v for k, v in os.environ.items() if not k.upper().startswith('CLUSTERING_LSP_') and k not in ('JAVA_TOOL_OPTIONS', 'JDK_JAVA_OPTIONS', '_JAVA_OPTIONS', 'CDT_HOME')}
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith('CLUSTERING_LSP_') and k.upper() not in ('JAVA_TOOL_OPTIONS', 'JDK_JAVA_OPTIONS', '_JAVA_OPTIONS', 'CDT_HOME', 'MAVEN_OPTS', 'GRADLE_OPTS', 'CLASSPATH', 'MAVEN_ARGS')}
+    env['GRADLE_USER_HOME'] = str(work / 'gradle-home')
 
     def run(label, args, cwd=work, refusal=None):
         path = work / (label + '.log')
@@ -67,16 +134,20 @@ def qualify(maven, gradle, work):
         return log
 
     try:
-        def head(root):
-            return subprocess.check_output(['git', '-C', str(root), 'rev-parse', 'HEAD'], text=True).strip()
-        require(head(maven) == MAVEN, 'wrong Maven source head')
-        receipt['gradle'] = head(gradle)
-        for root in (maven, gradle):
-            require(not subprocess.check_output(['git', '-C', str(root), 'status', '--porcelain', '--untracked-files=no'], text=True).strip(), 'dirty source')
+        verify_checkout(maven, MAVEN, MAVEN_BLOBS)
+        receipt['gradle'] = verify_checkout(gradle, blobs=GRADLE_BLOBS)
+        receipt['source_owner_blobs'] = {'maven': MAVEN_BLOBS, 'gradle': GRADLE_BLOBS}
+        receipt['lanes']['source_custody'] = 'PASS'
+        require(not any(work == root or root in work.parents for root in (maven, gradle)), 'qualification workspace must be outside sealed source')
         java, mvn, clangd = (Path(shutil.which(x) or '').resolve(strict=True) for x in ('java', 'mvn', 'clangd'))
         require(all(x.is_file() for x in (java, mvn, clangd)), 'missing host tools')
-        receipt['host_tools_sha256'] = {x.name: digest(x) for x in (java, mvn, clangd)}
+        wrapper = gradle / 'gradlew'
+        require(wrapper.is_file() and os.access(wrapper, os.X_OK), 'missing executable Gradle wrapper')
+        receipt['host_tools_sha256'] = {name: digest(tool) for name, tool in zip(('java', 'mvn', 'clangd', 'gradlew'), (java, mvn, clangd, wrapper))}
         env['JAVA_HOME'] = str(java.parent.parent)
+        env['PATH'] = os.pathsep.join([str(java.parent), str(clangd.parent), env.get('PATH', '')])
+        for tool, version_arg in ((java, '-version'), (mvn, '-version'), (clangd, '--version')):
+            run(tool.name + '-version', [tool, version_arg])
         common = [mvn, '-B', '-ntp', '-Dmaven.repo.local=' + str(work / 'm2')]
         jars = {}
         for mod, artifact in MODULES.items():
@@ -94,7 +165,8 @@ def qualify(maven, gradle, work):
         (source / 'fixture.c').write_text('int sum_fixture(int x, int y) { int z = x + y; return z; }\nint twice_fixture(int x) { return x + x; }\n', encoding='utf-8')
         base = ['-Dfile.encoding=UTF-8', '-Dclustering.lsp.profiles=cdt', '-Dclustering.lsp.cdt.command="' + str(clangd) + '"', '-cp', cp, CLUSTER, 'cluster']
         direct, via = work / 'direct', work / 'via-gradle'
-        lsp(run('direct-lsp', [java, *base, direct, source]))
+        receipt['fixture_c_sha256'] = digest(source / 'fixture.c')
+        lsp(run('direct-lsp', [java, *base, direct, source]), clangd)
         (work / 'm3-build.tsv').write_text(manifest(java, [*base, via, source]), encoding='utf-8')
         (work / 'settings.gradle').write_text("pluginManagement { includeBuild(providers.gradleProperty('bridgeDir').get()) }\nrootProject.name='m3-current-crossfork'\n", encoding='utf-8')
         (work / 'build.gradle').write_text("""plugins { id 'io.synexia.m3.quality' }
@@ -122,24 +194,37 @@ tasks.named('m3NormalizeAnalyzerXml') {
         g = [gradle / 'gradlew', '--no-daemon', '--no-build-cache', '--stacktrace', '--console=plain', '-p', work,
              '-PbridgeDir=' + str(gradle / 'm3/quality-bridge'), '-PengineJar=' + str(engine), '-PadapterJar=' + str(adapter), '-PjavaPath=' + str(java)]
         ep, ap = '-PengineSha=' + digest(engine), '-PadapterSha=' + digest(adapter)
-        run('plan', [*g, ep, ap, 'm3PolyglotPlan']); require(not via.exists(), 'plan executed')
+        run('discovery', [*g, ep, ap, 'tasks'])
+        assert_no_outputs(work, 'via-gradle')
+        run('plan', [*g, ep, ap, 'm3PolyglotPlan'])
+        assert_no_outputs(work, 'via-gradle')
+        receipt['lanes']['lazy_plan'] = 'PASS'
+        cache_plan = [*g, ep, ap, '--configuration-cache', '--configuration-cache-problems=fail', 'm3PolyglotPlan']
+        run('plan-configuration-cache-first', cache_plan)
+        assert_no_outputs(work, 'via-gradle')
+        assert_plan_cache(run('plan-configuration-cache-reuse', cache_plan))
+        assert_no_outputs(work, 'via-gradle')
+        receipt['lanes']['plan_configuration_cache'] = 'PASS'
         run('bad-engine', [*g, '-PengineSha=' + '0'*64, ap, 'm3PolyglotRun'], refusal='M3 polyglot engine SHA-256 mismatch')
-        require(not via.exists(), 'wrong engine pin published')
-        lsp(run('gradle-lsp', [*g, ep, ap, 'm3PolyglotRun']))
+        assert_no_outputs(work, 'via-gradle')
+        lsp(run('gradle-lsp', [*g, ep, ap, 'm3PolyglotRun']), clangd)
         receipt['lsp_reports_sha256'] = compare(direct, via)
         shutil.rmtree(via)
-        lsp(run('gradle-lsp-repeat', [*g, ep, ap, 'm3PolyglotRun']))
+        lsp(run('gradle-lsp-repeat', [*g, ep, ap, 'm3PolyglotRun']), clangd)
         require(compare(direct, via) == receipt['lsp_reports_sha256'], 'unstable reports')
+        require(digest(source / 'fixture.c') == receipt['fixture_c_sha256'], 'source fixture changed')
         receipt['lanes']['real_cdt_through_gradle'] = 'PASS'
         original = work / 'fixture.sarif'
-        shutil.copyfile(maven / 'tools/m3-analyzer-report-adapter/src/test/resources/sarif/basic.sarif', original)
+        fixture = maven / 'tools/m3-analyzer-report-adapter/src/test/resources/sarif/basic.sarif'
+        require(git(maven, 'rev-parse', 'HEAD:tools/m3-analyzer-report-adapter/src/test/resources/sarif/basic.sarif') == 'd2ffacd851ecb8d38d2246565ceb1235388f1096', 'wrong SARIF fixture blob')
+        shutil.copyfile(fixture, original)
+        receipt['sarif_fixture_sha256'] = digest(original)
         run('direct-sarif', [java, '-cp', adapter, NORMALIZE, 'SARIF', 'PARTIAL', work, original, work/'direct.tsv', work/'direct.sha256'])
         run('bad-adapter', [*g, ep, '-PadapterSha=' + '0'*64, 'm3NormalizeAnalyzerXml'], refusal='M3 analyzer adapter binary does not match its SHA-256 pin')
-        require(not (work/'gradle.tsv').exists(), 'wrong adapter pin published')
+        assert_no_outputs(work, 'gradle.tsv', 'gradle.sha256')
         run('gradle-sarif', [*g, ep, ap, 'm3NormalizeAnalyzerXml'])
-        sha = digest(work/'direct.tsv')
-        require((work/'direct.tsv').read_bytes() == (work/'gradle.tsv').read_bytes() and all((work/(x+'.sha256')).read_text().strip() == sha for x in ('direct','gradle')), 'SARIF parity')
-        require(all(x in (work/'direct.tsv').read_text() for x in ('M3-STATIC-ANALYSIS-V1','PARTIAL','CodeQL','WARNING')), 'SARIF status or finding lost')
+        sha = sarif_oracle(work)
+        require(digest(original) == receipt['sarif_fixture_sha256'], 'SARIF fixture changed')
         receipt['sarif_sha256'] = sha
         receipt['lanes']['synthetic_sarif'] = 'PASS'
         for name in ('gradle.tsv', 'gradle.sha256'):
@@ -149,8 +234,11 @@ tasks.named('m3NormalizeAnalyzerXml') {
         (work/'alias').symlink_to(real, target_is_directory=True)
         for p in (work/'gradle.tsv',work/'gradle.sha256'): p.unlink()
         run('alias-refusal', [*g, ep, ap, '-Poriginal=alias/fixture.sarif', 'm3NormalizeAnalyzerXml'], refusal='symlinked input ancestor refused')
-        require(not (work/'gradle.tsv').exists() and not (work/'gradle.sha256').exists(), 'linked report published')
+        assert_no_outputs(work, 'gradle.tsv', 'gradle.sha256')
         receipt['lanes']['maven370_input_alias_refusal'] = 'PASS'
+        require(git(maven, 'rev-parse', 'HEAD') == MAVEN and git(gradle, 'rev-parse', 'HEAD') == receipt['gradle'], 'source revision moved')
+        for root in (maven, gradle):
+            require(not git(root, 'status', '--porcelain', '--untracked-files=no'), 'tracked source mutated: ' + str(root))
         receipt['status'] = 'PASS_BOUNDED_LANES'
     except Exception as exc:
         receipt['blocker'] = str(exc)
@@ -177,6 +265,57 @@ class Gates(unittest.TestCase):
             self.assertEqual(set(compare(a,b)),set(REPORTS))
             (b/REPORTS[1]).write_text('different')
             with self.assertRaises(RuntimeError): compare(a,b)
+
+    def test_lsp_exact_executable_and_single_receipt(self):
+        good = 'INFO: language server cdt [/bin/clangd]: 1 files, 2 atoms'
+        lsp(good, '/bin/clangd')
+        for bad in (good.replace('/bin/clangd', '/bin/clangd-other'),
+                    good + '\n' + good, good.replace('1 files', '2 files'),
+                    good.replace('[/bin/clangd]', '[/other,/bin/clangd]')):
+            with self.assertRaises(RuntimeError): lsp(bad, '/bin/clangd')
+    def test_sarif_exact_oracle(self):
+        with tempfile.TemporaryDirectory() as t:
+            p = Path(t)
+            good = ('M3-STATIC-ANALYSIS-V1\nstatus\tPARTIAL\nrule\tseverity\tpath\tline\tcolumn\tmessage64\n'
+                    'CodeQL.java/demo-rule\tWARNING\tsrc/main/java/io/synexia/maven/analysis/NormalizeCli.java\t1\t1\t'
+                    'T3JpZ2luYWwgQ29kZVFMIGRlbW8gd2FybmluZw\n')
+            def both(value):
+                for owner in ('direct', 'gradle'):
+                    (p/(owner+'.tsv')).write_text(value)
+                    (p/(owner+'.sha256')).write_text(digest(p/(owner+'.tsv'))+'\n')
+            both(good); self.assertEqual(sarif_oracle(p), digest(p/'direct.tsv'))
+            for bad in (good.replace('PARTIAL','COMPLETE'), good.replace('\t1\t1\t','\t2\t1\t'), good.replace('WARNING','ERROR'), good + good.splitlines()[-1] + '\n'):
+                both(bad)
+                with self.assertRaises(RuntimeError): sarif_oracle(p)
+            both(good); (p/'gradle.sha256').write_text('0'*64)
+            with self.assertRaises(RuntimeError): sarif_oracle(p)
+    def test_source_checkout_refusal(self):
+        with tempfile.TemporaryDirectory() as t:
+            p=Path(t); subprocess.run(['git','init','-q',str(p)],check=True)
+            (p/'.gitignore').write_text('ignored\n'); (p/'source').write_text('initial')
+            subprocess.run(['git','-C',str(p),'add','.'],check=True)
+            subprocess.run(['git','-C',str(p),'-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','fixture'],check=True)
+            head=verify_checkout(p)
+            self.assertEqual(verify_checkout(p, head, {'source': git(p, 'rev-parse', 'HEAD:source')}), head)
+            with self.assertRaises(RuntimeError): verify_checkout(p, head, {'source': '0'*40})
+            with self.assertRaises(RuntimeError): verify_checkout(p, '0'*40)
+            for name in ('ignored','untracked'):
+                (p/name).write_text('x')
+                with self.assertRaises(RuntimeError): verify_checkout(p, head)
+                (p/name).unlink()
+            (p/'source').write_text('changed')
+            with self.assertRaises(RuntimeError): verify_checkout(p, head)
+    def test_plan_cache_and_output_refusal(self):
+        assert_plan_cache('Reusing configuration cache.\n')
+        assert_plan_cache('Configuration cache entry reused.\n')
+        for bad in ('', 'Configuration cache entry stored.', 'not Reusing configuration cache.'):
+            with self.assertRaises(RuntimeError): assert_plan_cache(bad)
+        with tempfile.TemporaryDirectory() as t:
+            p=Path(t); assert_no_outputs(p,'report','digest')
+            for name in ('report','digest'):
+                (p/name).symlink_to(p/'absent')
+                with self.assertRaises(RuntimeError): assert_no_outputs(p,'report','digest')
+                (p/name).unlink()
 
 
 if __name__ == '__main__':
