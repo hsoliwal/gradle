@@ -152,17 +152,105 @@ jobs:
         run: |
           mvn -B -ntp -f m3-maven-adapter/tools/m3-analyzer-report-adapter/pom.xml verify
           test -s m3-maven-adapter/tools/m3-analyzer-report-adapter/target/m3-analyzer-report-adapter-0.1.0-SNAPSHOT.jar
-      - name: Exercise the actual Maven JAR through Gradle TestKit (Semgrep)
+      - name: Exercise the actual Maven JAR through Gradle TestKit (Semgrep and SARIF)
         run: |
           export M3_ADAPTER_JAR="$GITHUB_WORKSPACE/m3-maven-adapter/tools/m3-analyzer-report-adapter/target/m3-analyzer-report-adapter-0.1.0-SNAPSHOT.jar"
           ./gradlew --no-daemon --stacktrace \
             -p m3/quality-bridge test --tests '*M3NormalizeAnalyzerXmlTaskTest' --rerun-tasks
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          report = Path('m3/quality-bridge/build/test-results/test/TEST-io.synexia.gradle.quality.M3NormalizeAnalyzerXmlTaskTest.xml')
+          cases = list(ET.parse(report).getroot().iter('testcase'))
+          expected = {
+              'realMavenSarifPreservesOriginalFindings',
+              'realMavenSarifRefusesFalseComplete',
+              'explicitInvocationRefusesAnUnpinnedAdapterBeforeExecutingAnyTool',
+              'sarifReportAliasPreservesOriginalBinaryPinAndNeverStartsCodeql',
+              'explicitSemgrepJsonImportDoesNotExecuteOriginalAnalyzerWhenAdapterPinFails',
+              'explicitlyPinnedOriginalMavenConverterRunsSemgrepJsonWithoutGradleJsonEngine',
+              'explicitlyPinnedOriginalMavenConverterRunsSarifThroughReviewAndConfigurationCache',
+              'reviewTasksRemainLazyAndNoAnalyzerIsInvokedForSimpleTaskDiscovery',
+          }
+          names = {case.attrib.get('name', '').removesuffix('()') for case in cases}
+          assert len(cases) == len(expected) and names == expected, (len(cases), names)
+          for case in cases:
+              assert not any(case.find(tag) is not None for tag in ('skipped', 'failure', 'error')), case.attrib
+          print('PASS: eight non-skipped original-adapter Gradle acceptance cases')
+          PY
       - name: Exercise actual Maven ECJ and javac diagnostics through Gradle TestKit
         run: |
           export M3_ADAPTER_JAR="$GITHUB_WORKSPACE/m3-maven-adapter/tools/m3-analyzer-report-adapter/target/m3-analyzer-report-adapter-0.1.0-SNAPSHOT.jar"
           export M3_ADAPTER_COMPILER_FIXTURES="$GITHUB_WORKSPACE/m3-maven-adapter/tools/m3-analyzer-report-adapter/src/test/resources/compiler"
           ./gradlew --no-daemon --stacktrace \
             -p m3/quality-bridge test --tests '*M3CompilerDiagnosticsRealEngineTest' --rerun-tasks
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          report = Path('m3/quality-bridge/build/test-results/test/TEST-io.synexia.gradle.quality.M3CompilerDiagnosticsRealEngineTest.xml')
+          cases = list(ET.parse(report).getroot().iter('testcase'))
+          expected = {
+              'realMavenAdapterNormalizesEcjAndJavacToTheSameSourceLocations',
+              'unreadableForeignLocaleJavacLogCannotBePublishedAsComplete',
+          }
+          names = {case.attrib.get('name', '').removesuffix('()') for case in cases}
+          assert len(cases) == len(expected) and names == expected, (len(cases), names)
+          for case in cases:
+              assert not any(case.find(tag) is not None for tag in ('skipped', 'failure', 'error')), case.attrib
+          print('PASS: two non-skipped original compiler-diagnostic Gradle acceptance cases')
+          PY
+
+      # The original clustering engine and LSP4J provider are separate Maven
+      # owners. Both are required for this Gradle lane on JDK 17 and 21.
+      - name: Check out exact original Maven clustering and LSP source
+        uses: actions/checkout@v4
+        with:
+          repository: hsoliwal/maven
+          ref: be265dfddafab45d3480df1e398fabbc4689295c
+          path: m3-maven-clustering
+          persist-credentials: false
+      - name: Qualify and install the original Maven clustering engine
+        run: |
+          mvn -B -ntp -f m3-maven-clustering/tools/code-clustering/pom.xml install
+          test -s m3-maven-clustering/tools/code-clustering/target/maven-code-clustering-plugin-0.1.0-SNAPSHOT.jar
+      - name: Qualify original LSP provider and resolve its runtime dependencies
+        run: |
+          mvn -B -ntp -f m3-maven-clustering/tools/code-clustering-lsp/pom.xml verify
+          test -s m3-maven-clustering/tools/code-clustering-lsp/target/maven-code-clustering-lsp-0.1.0-SNAPSHOT.jar
+          mvn -B -ntp -f m3-maven-clustering/tools/code-clustering-lsp/pom.xml \
+            org.apache.maven.plugins:maven-dependency-plugin:3.8.1:build-classpath \
+            -DincludeScope=runtime -DexcludeArtifactIds=maven-code-clustering-plugin \
+            -Dmdep.outputFile="$GITHUB_WORKSPACE/m3-clustering-runtime.classpath"
+          test -s m3-clustering-runtime.classpath
+      - name: Require original clustering and LSP artifacts through Gradle TestKit
+        run: |
+          export M3_CLUSTERING_JAR="$GITHUB_WORKSPACE/m3-maven-clustering/tools/code-clustering/target/maven-code-clustering-plugin-0.1.0-SNAPSHOT.jar"
+          export M3_CLUSTERING_LSP_CLASSPATH="$GITHUB_WORKSPACE/m3-maven-clustering/tools/code-clustering-lsp/target/maven-code-clustering-lsp-0.1.0-SNAPSHOT.jar:$(cat m3-clustering-runtime.classpath)"
+          export M3_CLUSTERING_REQUIRED=true
+          ./gradlew --no-daemon --stacktrace \
+            -p m3/quality-bridge test --tests '*M3CodeClusteringRealEngineTest' --rerun-tasks
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          engine = Path(os.environ['M3_CLUSTERING_JAR'])
+          providers = [Path(path) for path in os.environ['M3_CLUSTERING_LSP_CLASSPATH'].split(os.pathsep)]
+          assert engine.is_file() and engine.stat().st_size > 0, engine
+          assert len(providers) >= 4 and len(set(providers)) == len(providers), providers
+          assert all(path.is_file() and path.stat().st_size > 0 and path.name != engine.name for path in providers), providers
+          report = Path('m3/quality-bridge/build/test-results/test/TEST-io.synexia.gradle.quality.M3CodeClusteringRealEngineTest.xml')
+          cases = list(ET.parse(report).getroot().iter('testcase'))
+          expected = {
+              'originalClusterAndJoinReportsMatchDirectCliBytes',
+              'originalCompareFailureRetainsExitThreeAndExactReport',
+              'originalLspProviderRunsOnlyWhenExplicitlySelectedAndMatchesDirectCli',
+          }
+          names = {case.attrib.get('name', '').removesuffix('()') for case in cases}
+          assert len(cases) == len(expected) and names == expected, (len(cases), names)
+          for case in cases:
+              assert not any(case.find(tag) is not None for tag in ('skipped', 'failure', 'error')), case.attrib
+          print('PASS: three non-skipped original clustering and LSP Gradle acceptance cases')
+          PY
 
       # Source custody: Maven #143/#147/#148 plus #155 QDox/lint build repair
       # and #149 polyglot cache; pin the merged source rather than moving master.
@@ -436,7 +524,7 @@ jobs:
           test "$(git -C ../m3-maven-live-crossfork rev-parse HEAD:tools/code-clustering-lsp/src/main/java/org/apache/maven/plugins/clustering/lsp/LspFrontEnd.java)" = 0792dfc155a08a7bbcd454da37d64b16d9cedd06
           test "$(git -C ../m3-maven-live-crossfork rev-parse HEAD:tools/m3-analyzer-report-adapter/src/main/java/io/synexia/maven/analysis/NormalizeCli.java)" = a7972988d0c39b1615a7afeeb933a391162d9487
           test "$(git -C ../m3-maven-live-crossfork rev-parse HEAD:tools/m3-polyglot-maven-plugin/src/main/java/io/synexia/maven/polyglot/TaskRunner.java)" = d5d278728c56a85f59b07f0a63a88ac6979a1a40
-          test "$(git rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3QualityPlugin.java)" = aabb6985ef91d67a9a77c928e200cc5931cab33b
+          test "$(git rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3QualityPlugin.java)" = bd5defcf06a1d9cec38a2445f5f6324ee6232c41
           test "$(git rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3PolyglotManifestTask.java)" = 3324328b8ba82b79ad9d911085acc60d13c96dc2
           test "$(git rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3NormalizeAnalyzerXmlTask.java)" = 7b4ad02424abd89350470ee760dd9d94d0e605b2
       - name: Execute real CDT via original Maven and Gradle, then SARIF parity and input alias refusal

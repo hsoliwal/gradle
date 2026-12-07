@@ -45,6 +45,8 @@ class M3EclipseModelTaskTest {
                         + method.getReturnType().getName() + ":" + Modifier.toString(method.getModifiers()))
                 .collect(Collectors.toSet());
         assertEquals(Set.of(
+                "getCargoPacket():org.gradle.api.file.RegularFileProperty:public abstract",
+                "getCdtPacket():org.gradle.api.file.RegularFileProperty:public abstract",
                 "getContextPacket():org.gradle.api.file.RegularFileProperty:public abstract",
                 "getEclipseProject():org.gradle.api.file.DirectoryProperty:public abstract",
                 "getEngineJar():org.gradle.api.file.RegularFileProperty:public abstract",
@@ -52,11 +54,15 @@ class M3EclipseModelTaskTest {
                 "getExecOperations():org.gradle.process.ExecOperations:protected abstract",
                 "getHandoffPacket():org.gradle.api.file.RegularFileProperty:public abstract",
                 "getJavaExecutable():org.gradle.api.provider.Property:public abstract",
+                "getJdtPacket():org.gradle.api.file.RegularFileProperty:public abstract",
+                "getLanguagePacket():org.gradle.api.file.RegularFileProperty:public abstract",
+                "getLanguageProviderId():org.gradle.api.provider.Property:public abstract",
                 "getM3ProjectLayout():org.gradle.api.file.ProjectLayout:protected",
                 "getModelReport():org.gradle.api.file.RegularFileProperty:public abstract",
                 "getProviderJarSha256():org.gradle.api.provider.MapProperty:public abstract",
                 "getProviderJars():org.gradle.api.file.ConfigurableFileCollection:public abstract",
                 "getReportMode():org.gradle.api.provider.Property:public abstract",
+                "getTychoPacket():org.gradle.api.file.RegularFileProperty:public abstract",
                 "inspectEclipseProject():void:public"
                 ), actual);
         assertEquals(1, M3EclipseModelTask.class.getConstructors().length);
@@ -614,16 +620,41 @@ class M3EclipseModelTaskTest {
         Files.writeString(source, "package io.synexia.maven.polyglot;\n"
                 + "public class EclipseModelCli { public static void main(String[] args) {\n"
                 + "System.out.print(\"" + escaped + "\"); } }\n");
+        Path languageSource = source.resolveSibling("M3EclipseLanguageEvidenceCli.java");
+        Files.writeString(languageSource, languageEvidenceFixture());
         Path classes = Files.createDirectories(workspace.resolve("producer/classes"));
         int status = ToolProvider.getSystemJavaCompiler().run(null, null, null,
-                "-d", classes.toString(), source.toString());
+                "-d", classes.toString(), source.toString(), languageSource.toString());
         assertEquals(0, status, "synthetic Maven-compatible CLI must compile");
         Path jar = workspace.resolve("engine.jar");
         try (JarOutputStream stream = new JarOutputStream(Files.newOutputStream(jar))) {
-            stream.putNextEntry(new JarEntry("io/synexia/maven/polyglot/EclipseModelCli.class"));
-            stream.write(Files.readAllBytes(classes.resolve("io/synexia/maven/polyglot/EclipseModelCli.class")));
-            stream.closeEntry();
+            for (String mainClass : new String[] {"EclipseModelCli", "M3EclipseLanguageEvidenceCli"}) {
+                String entry = "io/synexia/maven/polyglot/" + mainClass + ".class";
+                stream.putNextEntry(new JarEntry(entry));
+                stream.write(Files.readAllBytes(classes.resolve(entry)));
+                stream.closeEntry();
+            }
         }
         return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(jar)));
+    }
+
+    /** Synthetic entry point with the original language-evidence CLI argument contract. */
+    private static String languageEvidenceFixture() {
+        return """
+                package io.synexia.maven.polyglot;
+                public class M3EclipseLanguageEvidenceCli {
+                    public static void main(String[] args) {
+                        if (args.length != 3 || !"test.pydev".equals(args[0]))
+                            throw new IllegalArgumentException("explicit fixture provider and two packets required");
+                        var language = java.nio.file.Path.of(args[1]);
+                        var handoff = java.nio.file.Path.of(args[2]);
+                        if (!language.isAbsolute() || !handoff.isAbsolute()
+                                || !language.endsWith("language-facts.ide") || !handoff.endsWith("build-handoff.ide")
+                                || !java.nio.file.Files.isRegularFile(language) || !java.nio.file.Files.isRegularFile(handoff))
+                            throw new IllegalArgumentException("original fixture packet order and files required");
+                        EclipseModelCli.main(args);
+                    }
+                }
+                """;
     }
 }

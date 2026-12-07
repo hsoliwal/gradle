@@ -10,9 +10,13 @@ import java.security.MessageDigest;
 import java.util.HexFormat;
 
 import org.gradle.testkit.runner.GradleRunner;
+import org.gradle.testkit.runner.TaskOutcome;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -262,6 +266,98 @@ final class M3NormalizeAnalyzerXmlTaskTest {
         String actual = HexFormat.of().formatHex(
                 MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(normalized)));
         assertTrue(expected.equals(actual), "Gradle's real Maven adapter must publish matching v1 bytes");
+    }
+
+    @Test
+    void explicitlyPinnedOriginalMavenConverterRunsSarifThroughReviewAndConfigurationCache() throws Exception {
+        prepareSarifReview(installOriginalAdapterForSarif());
+        var first = sarifReview().build();
+        assertEquals(TaskOutcome.SUCCESS, first.task(":m3NormalizeAnalyzerXml").getOutcome());
+        assertEquals(TaskOutcome.SUCCESS, first.task(":m3ReviewAnalysis").getOutcome());
+        assertTrue(first.getOutput().contains("status=PARTIAL, findings=1, errors=0"));
+        byte[] original = verifiedSarifReport();
+        var repeated = sarifReview().build();
+        assertTrue(repeated.getOutput().contains("Reusing configuration cache."));
+        assertEquals(TaskOutcome.SUCCESS, repeated.task(":m3NormalizeAnalyzerXml").getOutcome());
+        assertEquals(TaskOutcome.SUCCESS, repeated.task(":m3ReviewAnalysis").getOutcome());
+        assertArrayEquals(original, verifiedSarifReport());
+    }
+
+    private String installOriginalAdapterForSarif() throws Exception {
+        String supplied = System.getenv("M3_ADAPTER_JAR");
+        assumeTrue(supplied != null && !supplied.isBlank(),
+                "requires the original Maven analyzer adapter JAR");
+        Path original = Path.of(supplied);
+        assertTrue(Files.isRegularFile(original), "source-pinned Maven adapter must exist");
+        Files.createDirectories(project.resolve("vendor"));
+        Path installed = project.resolve("vendor/adapter.jar");
+        Files.copy(original, installed);
+        return HexFormat.of().formatHex(
+                MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(installed)));
+    }
+
+    private void prepareSarifReview(String jarHash) throws Exception {
+        Files.createDirectories(project.resolve("reports"));
+        Files.writeString(project.resolve("reports/codeql.sarif"), originalCodeqlSarif());
+        Files.writeString(project.resolve("settings.gradle"), "rootProject.name='m3-sarif-review'\n");
+        Files.writeString(project.resolve("build.gradle"),
+                "plugins { id 'io.synexia.m3.quality' }\n"
+                + "def normalized = tasks.named('m3NormalizeAnalyzerXml') {\n"
+                + "  adapterJar.set(layout.projectDirectory.file('vendor/adapter.jar'))\n"
+                + "  adapterSha256.set('" + jarHash + "')\n"
+                + "  originalReport.set(layout.projectDirectory.file('reports/codeql.sarif'))\n"
+                + "  format.set('SARIF')\n"
+                + "  originalStatus.set('PARTIAL')\n"
+                + "}\n"
+                + "tasks.named('m3ReviewAnalysis') {\n"
+                + "  dependsOn(normalized)\n"
+                + "  reportFile.set(normalized.flatMap { it.normalizedReport })\n"
+                + "  expectedSha256.set(providers.fileContents(\n"
+                + "      normalized.flatMap { it.normalizedSha256 }).asText.map { it.trim() })\n"
+                + "  publishProblems.set(false)\n"
+                + "  failOnReportedErrors.set(false)\n"
+                + "}\n");
+    }
+
+    /** Synthetic original-report input; the fixture does not execute the CodeQL CLI. */
+    private static String originalCodeqlSarif() {
+        return """
+                {"version":"2.1.0","runs":[{
+                  "tool":{"driver":{"name":"CodeQL"}},
+                  "originalUriBaseIds":{"SRC":{"uri":"src/"}},
+                  "artifacts":[{"location":{"uri":"A.java","uriBaseId":"SRC"}}],
+                  "invocations":[{"executionSuccessful":true}],
+                  "results":[{
+                    "ruleId":"java/source-check","level":"warning",
+                    "message":{"text":"Original SARIF finding"},
+                    "locations":[{"physicalLocation":{
+                      "artifactLocation":{"index":0},
+                      "region":{"startLine":12,"startColumn":2,
+                        "snippet":{"text":"private source fragment"}}
+                    }}]
+                  }]
+                }]}
+                """;
+    }
+
+    private GradleRunner sarifReview() {
+        return GradleRunner.create().withProjectDir(project.toFile()).withPluginClasspath()
+                .withArguments("m3ReviewAnalysis", "--configuration-cache",
+                        "--configuration-cache-problems=fail", "--stacktrace");
+    }
+
+    private byte[] verifiedSarifReport() throws Exception {
+        Path report = project.resolve("build/reports/m3/import/analysis.tsv");
+        byte[] bytes = Files.readAllBytes(report);
+        var snapshot = M3AnalysisV1.parse(bytes);
+        assertEquals(M3AnalysisV1.Status.PARTIAL, snapshot.status());
+        assertEquals(1, snapshot.size());
+        assertEquals(new M3AnalysisV1.Finding("CodeQL.java/source-check", M3AnalysisV1.Severity.WARNING,
+                "src/A.java", 12, 2, "Original SARIF finding"), snapshot.entry(0));
+        assertFalse(Files.readString(report).contains("private source fragment"));
+        String actual = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        assertEquals(actual, Files.readString(report.resolveSibling("analysis.sha256")).strip());
+        return bytes;
     }
 
     @Test

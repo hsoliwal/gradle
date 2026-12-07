@@ -1197,6 +1197,19 @@ dependency or report baseline is added by default.
 - Neither runtime embeds the other, and neither overrides existing analyzer
   tasks or source rewrite behavior.
 
+## Original Maven clustering and LSP artifacts
+
+The opt-in `m3CodeClustering` task invokes the original Maven `CodeClustering`
+CLI in `cluster`, `join` or `compare` mode. The original engine and every
+optional provider/dependency JAR require explicit SHA-256 pins. Original LSP4J
+providers run only with an explicit task selection; applying this plugin does
+not start a language server or attach the task to `check`/`build`.
+
+See [the clustering/LSP artifact contract](docs/M3-CODE-CLUSTERING.md) for
+configuration, original report ownership, comparison exit statuses,
+configuration-cache behavior and actual-artifact acceptance. Skipped external
+artifact tests do not qualify this bridge.
+
 ## Build and test independently
 
 From the Gradle fork root (this directory is deliberately **not** in Gradle's
