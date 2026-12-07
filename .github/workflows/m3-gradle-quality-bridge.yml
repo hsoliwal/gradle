@@ -546,3 +546,52 @@ jobs:
             ${{ runner.temp }}/m3-live-crossfork-20261207/accepted-gradle.tsv
             ${{ runner.temp }}/m3-live-crossfork-20261207/accepted-gradle.sha256
           if-no-files-found: warn
+
+  # Preserve all historical source pins; this lane separately admits Maven #376.
+  m3-post371-original-sarif-crossfork:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        java: ['17', '21']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: m3-gradle-post371
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: hsoliwal/maven
+          ref: 5e715df4f1eb5bbb332ce63d17ab275b1b3da76a
+          path: m3-maven-post371
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - name: Verify exact reconciled Maven source and unchanged Gradle receiver
+        run: |
+          test "$(git -C m3-maven-post371 rev-parse HEAD)" = 5e715df4f1eb5bbb332ce63d17ab275b1b3da76a
+          test "$(git -C m3-maven-post371 rev-parse HEAD:tools/m3-analyzer-report-adapter/src/main/java/io/synexia/maven/analysis/NormalizeCli.java)" = f339e7ee3b26f2072d51c5ad814ff4b01ebab941
+          test "$(git -C m3-maven-post371 rev-parse HEAD:tools/m3-analyzer-report-adapter/src/main/java/io/synexia/maven/analysis/SarifJsonReader.java)" = 7bef044ec097c5305a85f01410297e4fb37a12ff
+          test "$(git -C m3-maven-post371 rev-parse HEAD:tools/m3-analyzer-report-adapter/src/test/java/io/synexia/maven/analysis/AnalyzerXmlNormalizerContractTestMain.java)" = 78e12b879ab02180aff7a5df9b85ff121f739eda
+          test "$(git -C m3-gradle-post371 rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3QualityPlugin.java)" = bd5defcf06a1d9cec38a2445f5f6324ee6232c41
+          test "$(git -C m3-gradle-post371 rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3NormalizeAnalyzerXmlTask.java)" = 7b4ad02424abd89350470ee760dd9d94d0e605b2
+          test "$(git -C m3-gradle-post371 rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3AnalysisV1.java)" = b5a6c26ff793ace834b35a9ec449fb05812b1550
+      - name: Build original reconciled Maven adapter and execute its complete module tests
+        run: mvn -B -ntp -f m3-maven-post371/tools/m3-analyzer-report-adapter/pom.xml verify
+      - name: Qualify original descriptor severity and URI root through Gradle review and cache replay
+        run: |
+          jar="$GITHUB_WORKSPACE/m3-maven-post371/tools/m3-analyzer-report-adapter/target/m3-analyzer-report-adapter-0.1.0-SNAPSHOT.jar"
+          test -s "$jar"
+          sha256sum "$jar"
+          python3 "$GITHUB_WORKSPACE/m3-gradle-post371/m3/quality-bridge/scripts/qualify-post371-sarif.py" --adapter "$jar" --gradle "$GITHUB_WORKSPACE/m3-gradle-post371" --work "$RUNNER_TEMP/m3-post371-sarif"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m3-post371-sarif-jdk${{ matrix.java }}
+          path: |
+            ${{ runner.temp }}/m3-post371-sarif/*.log
+            ${{ runner.temp }}/m3-post371-sarif/receipt.json
+          if-no-files-found: warn

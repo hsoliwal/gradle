@@ -87,4 +87,9 @@ require_once "ref: 9708f347d7efa09d0da0b25524637639a09c0e5d"
 require_once "python3 m3/quality-bridge/scripts/qualify-live-crossfork.py --self-test"
 require_once "Execute real CDT via original Maven and Gradle, then SARIF parity and input alias refusal"
 
+# Independent exact reconciled SARIF source-owner lane; retain historical pins.
+require_once "  m3-post371-original-sarif-crossfork:"
+require_once "ref: 5e715df4f1eb5bbb332ce63d17ab275b1b3da76a"
+require_once "Qualify original descriptor severity and URI root through Gradle review and cache replay"
+
 printf '%s\n' "PASS: historical and current source-pinned M3 Gradle/Maven CI lanes retained"
