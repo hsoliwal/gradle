@@ -17,6 +17,89 @@ on:
 permissions:
   contents: read
 jobs:
+  # A new exact-source lane supplements, never replaces, the historical pins.
+  m3-current-sarif-crossfork:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        java: ['17', '21']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - name: Check out Maven merged native lint-all baseline and original SARIF adapter
+        uses: actions/checkout@v4
+        with:
+          repository: hsoliwal/maven
+          ref: be265dfddafab45d3480df1e398fabbc4689295c
+          path: m3-maven-current-sarif
+          persist-credentials: false
+      - name: Verify and hash original Maven analyzer adapter
+        run: |
+          git -C m3-maven-current-sarif rev-parse HEAD
+          mvn -B -ntp -f m3-maven-current-sarif/tools/m3-analyzer-report-adapter/pom.xml verify
+          jar=m3-maven-current-sarif/tools/m3-analyzer-report-adapter/target/m3-analyzer-report-adapter-0.1.0-SNAPSHOT.jar
+          test -s "$jar"
+          sha256sum "$jar"
+      - name: Execute Maven CLI versus Gradle TestKit SARIF parity
+        run: |
+          export M3_ADAPTER_JAR="$GITHUB_WORKSPACE/m3-maven-current-sarif/tools/m3-analyzer-report-adapter/target/m3-analyzer-report-adapter-0.1.0-SNAPSHOT.jar"
+          test -s "$M3_ADAPTER_JAR"
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace -p m3/quality-bridge test --tests '*M3NormalizeAnalyzerXmlTaskTest.realMavenSarif*' --rerun-tasks
+      - name: Reject missing or skipped real adapter test receipts
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          import xml.etree.ElementTree as ET
+          expected = {"realMavenSarifPreservesOriginalFindings", "realMavenSarifRefusesFalseComplete"}
+          files = list(pathlib.Path("m3/quality-bridge/build/test-results/test").glob("TEST-*M3NormalizeAnalyzerXmlTaskTest.xml"))
+          if len(files) != 1:
+              raise SystemExit("expected exactly one SARIF TestKit JUnit XML file")
+          cases = ET.parse(files[0]).getroot().findall("testcase")
+          names = [case.attrib["name"].split("(")[0] for case in cases]
+          if len(cases) != len(expected) or set(names) != expected:
+              raise SystemExit(f"missing or unexpected SARIF tests: {names}")
+          for case in cases:
+              if any(case.find(tag) is not None for tag in ("skipped", "failure", "error")):
+                  raise SystemExit(f"unqualified SARIF case: {case.attrib['name']}")
+          print("PASS: two non-skipped original Maven SARIF TestKit cases")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m3-current-sarif-junit-jdk${{ matrix.java }}
+          path: m3/quality-bridge/build/test-results/test/TEST-*M3NormalizeAnalyzerXmlTaskTest.xml
+          if-no-files-found: warn
+
+  m3-current-lsp-source-owner:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: hsoliwal/maven
+          ref: be265dfddafab45d3480df1e398fabbc4689295c
+          path: m3-maven-current-lsp
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify original clustering engine and install local dependency
+        run: |
+          git -C m3-maven-current-lsp rev-parse HEAD
+          mvn -B -ntp -f m3-maven-current-lsp/tools/code-clustering/pom.xml install
+      - name: Verify original LSP4J client and server contract suites
+        run: |
+          mvn -B -ntp -f m3-maven-current-lsp/tools/code-clustering-lsp/pom.xml verify
+          # Real external language servers are opt-in in the original owner.
+          # This lane does not certify JDT LS, clangd, PyDev or Eclipse runtime.
+
   standalone-gradle-bridge:
     runs-on: ubuntu-24.04
     timeout-minutes: 45

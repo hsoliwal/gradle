@@ -21,6 +21,110 @@ final class M3NormalizeAnalyzerXmlTaskTest {
     @TempDir
     Path project;
 
+    // Source-owned Maven SARIF fixture semantics: Maven #94 and its current
+    // AnalyzerXmlNormalizerContractTestMain; this is not a CodeQL CLI run.
+    @Test
+    void realMavenSarifPreservesOriginalFindings() throws Exception {
+        String source = """
+                {"version":"2.1.0","runs":[{
+                  "results":[
+                    {"ruleId":"java/sql-injection","level":"error",
+                     "message":{"text":"Untrusted query input"},
+                     "locations":[{"physicalLocation":{
+                       "artifactLocation":{"uri":"src/A.java","uriBaseId":"%%SRCROOT%%"},
+                       "region":{"startLine":22,"startColumn":3}}}]},
+                    {"ruleId":"java/path-traversal","level":"warning",
+                     "message":{"text":"Unsafe access"},
+                     "locations":[{"physicalLocation":{
+                       "artifactLocation":{"index":0},"region":{"startLine":7}}}]},
+                    {"ruleId":"java/information","level":"note",
+                     "message":{"text":"Project-wide observation"},"locations":[]},
+                    {"kind":"pass"}],
+                  "artifacts":[{"location":{"uri":"src/B.java","uriBaseId":"%%SRCROOT%%"}}],
+                  "originalUriBaseIds":{"%%SRCROOT%%":{"uri":"%s"}},
+                  "invocations":[{"executionSuccessful":true}],
+                  "tool":{"driver":{"name":"CodeQL"}}}]}
+                """.formatted(project.toUri().toASCIIString());
+        assertSarifParity(source, "COMPLETE", 3, java.util.List.of(
+                "CodeQL.java/sql-injection\tERROR\tsrc/A.java\t22\t3\t",
+                "CodeQL.java/path-traversal\tWARNING\tsrc/B.java\t7\t0\t",
+                "CodeQL.java/information\tINFO\t\t0\t0\t"));
+    }
+
+    @Test
+    void realMavenSarifRefusesFalseComplete() throws Exception {
+        String source = """
+                {"version":"2.1.0","runs":[{"tool":{"driver":{"name":"CodeQL"}},
+                   "results":[],"invocations":[{"executionSuccessful":false}]}]}
+                """;
+        assertSarifParity(source, "PARTIAL", 1, java.util.List.of(
+                "SARIF.ToolExecutionError\tERROR\t\t0\t0\t"));
+        Path report = project.resolve("build/reports/m3/import/analysis.tsv");
+        Path digest = project.resolve("build/reports/m3/import/analysis.sha256");
+        Files.delete(report);
+        Files.delete(digest);
+        Path build = project.resolve("build.gradle");
+        Files.writeString(build, Files.readString(build)
+                .replace("originalStatus.set('PARTIAL')", "originalStatus.set('COMPLETE')"));
+        GradleRunner.create().withProjectDir(project.toFile()).withPluginClasspath()
+                .withArguments("m3NormalizeAnalyzerXml", "--stacktrace").buildAndFail();
+        assertTrue(!Files.exists(report), "a failed producer cannot publish COMPLETE");
+        assertTrue(!Files.exists(digest), "a refused import cannot publish a new digest");
+    }
+
+    private void assertSarifParity(String source, String status, int findings,
+            java.util.List<String> expectedRows) throws Exception {
+        String supplied = System.getenv("M3_ADAPTER_JAR");
+        assumeTrue(supplied != null && !supplied.isBlank(), "requires source-built Maven adapter");
+        Path originalJar = Path.of(supplied);
+        assertTrue(Files.isRegularFile(originalJar), "source-pinned Maven artifact must exist");
+        Files.createDirectories(project.resolve("target"));
+        Path jar = Files.copy(originalJar, project.resolve("adapter.jar"));
+        String jarHash = HexFormat.of().formatHex(
+                MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(jar)));
+        Path input = project.resolve("target/original.sarif");
+        Files.writeString(input, source);
+        Path direct = project.resolve("target/direct.tsv");
+        Path directDigest = project.resolve("target/direct.sha256");
+        Path log = project.resolve("target/direct.log");
+        String executable = System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java";
+        Path javaBin = Path.of(System.getProperty("java.home"), "bin", executable);
+        Process process = new ProcessBuilder(javaBin.toString(), "-jar", jar.toString(),
+                "SARIF", status, project.toString(), input.toString(), direct.toString(), directDigest.toString())
+                .redirectErrorStream(true).redirectOutput(log.toFile()).start();
+        if (!process.waitFor(60, java.util.concurrent.TimeUnit.SECONDS)) {
+            process.destroyForcibly();
+            throw new AssertionError("source-owned Maven SARIF adapter timed out");
+        }
+        assertTrue(process.exitValue() == 0, Files.readString(log));
+
+        Files.writeString(project.resolve("settings.gradle"), "rootProject.name='m3-sarif-real-bridge'\n");
+        Files.writeString(project.resolve("build.gradle"),
+                "plugins { id 'io.synexia.m3.quality' }\n"
+                + "tasks.named('m3NormalizeAnalyzerXml') {\n"
+                + "  adapterJar.set(layout.projectDirectory.file('adapter.jar'))\n"
+                + "  adapterSha256.set('" + jarHash + "')\n"
+                + "  originalReport.set(layout.projectDirectory.file('target/original.sarif'))\n"
+                + "  format.set('SARIF')\n"
+                + "  originalStatus.set('" + status + "')\n"
+                + "}\n");
+        String output = GradleRunner.create().withProjectDir(project.toFile()).withPluginClasspath()
+                .withArguments("m3NormalizeAnalyzerXml", "--stacktrace").build().getOutput();
+        assertTrue(output.contains("status=" + status + ", findings=" + findings), output);
+        Path report = project.resolve("build/reports/m3/import/analysis.tsv");
+        Path digest = project.resolve("build/reports/m3/import/analysis.sha256");
+        org.junit.jupiter.api.Assertions.assertArrayEquals(Files.readAllBytes(direct), Files.readAllBytes(report));
+        org.junit.jupiter.api.Assertions.assertArrayEquals(Files.readAllBytes(directDigest), Files.readAllBytes(digest));
+        String actualHash = HexFormat.of().formatHex(
+                MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(report)));
+        assertTrue(actualHash.equals(Files.readString(digest).strip()), "matching report digest");
+        String text = Files.readString(report);
+        for (String row : expectedRows) {
+            assertTrue(text.contains(row), row);
+        }
+        assertTrue(source.equals(Files.readString(input)), "original SARIF must remain unchanged");
+    }
+
     @Test
     void explicitInvocationRefusesAnUnpinnedAdapterBeforeExecutingAnyTool() throws Exception {
         Files.createDirectories(project.resolve("target"));

@@ -65,4 +65,12 @@ require_once "mvn -B -ntp -f m3-maven-llvm-tools/tools/m3-llvm-tools-provider/po
 # Advice and source-bound recipe nomination use the original Java/JNI owner.
 require_once "test --tests '*M3SmartReviewRealEngineTest' --rerun-tasks"
 
-printf '%s\n' "PASS: source-pinned M3 Gradle/Maven CI lanes retained"
+# Preserve the exact current SARIF and original LSP source-owner proof lanes.
+require_once "  m3-current-sarif-crossfork:"
+require_once "  m3-current-lsp-source-owner:"
+require_count 2 "ref: be265dfddafab45d3480df1e398fabbc4689295c"
+require_once "test --tests '*M3NormalizeAnalyzerXmlTaskTest.realMavenSarif*' --rerun-tasks"
+require_once "Reject missing or skipped real adapter test receipts"
+require_once "mvn -B -ntp -f m3-maven-current-lsp/tools/code-clustering-lsp/pom.xml verify"
+
+printf '%s\n' "PASS: historical and current source-pinned M3 Gradle/Maven CI lanes retained"
