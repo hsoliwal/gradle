@@ -39,7 +39,7 @@ MAVEN_BLOBS = {
 GRADLE_BLOBS = {
     'gradlew': '203529cbc6f40b75a82fe2b6a6e3f8d5bc2efd55',
     'gradle/wrapper/gradle-wrapper.properties': 'bdc1ff0ac9436f4bd4b16d230d99864e7b0503de',
-    'm3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3QualityPlugin.java': 'aabb6985ef91d67a9a77c928e200cc5931cab33b',
+    'm3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3QualityPlugin.java': 'bd5defcf06a1d9cec38a2445f5f6324ee6232c41',
     'm3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3PolyglotManifestTask.java': '3324328b8ba82b79ad9d911085acc60d13c96dc2',
     'm3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3PolyglotCommands.java': '0ff1544e6698c138112e5325d968c0a69f9d8b53',
     'm3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3NormalizeAnalyzerXmlTask.java': '7b4ad02424abd89350470ee760dd9d94d0e605b2',

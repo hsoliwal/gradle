@@ -67,6 +67,9 @@ public final class M3QualityPlugin implements Plugin<Project> {
             task.setDescription("Normalize an existing ECJ XML or English UTF-8 javac log through Maven");
         });
 
+        // Original clustering/LSP artifact boundary; registration never starts a language server.
+        registerCodeClustering(project);
+
         // Native Gradle InputChanges is the source owner; Maven's v1 wire is
         // only an exchange format and never grants goal or cache skipping.
         // Build-tree paths distinguish included builds that share the same root name.
@@ -418,6 +421,29 @@ public final class M3QualityPlugin implements Plugin<Project> {
                 project.getProviders().gradleProperty("m3.polyglot.java").orElse("java"));
         task.getEvidenceManifest().convention(
                 project.getLayout().getBuildDirectory().file("reports/m3/llvm-toolchain.tsv"));
+    }
+
+    private static void registerCodeClustering(Project project) {
+        project.getTasks().register("m3CodeClustering", M3CodeClusteringTask.class, task -> {
+            task.setGroup("verification");
+            task.setDescription("Run explicitly selected original Maven clustering and LSP providers");
+            task.getJavaExecutable().convention(
+                    project.getProviders().gradleProperty("m3.clustering.java").orElse("java"));
+            task.getEngineSha256().convention(project.getProviders().gradleProperty("m3.clustering.sha256"));
+            task.getProviderJarSha256().convention(java.util.Map.of());
+            task.getWorkspace().convention(project.getLayout().getProjectDirectory());
+            task.getSourceDirectories().from(project.getLayout().getProjectDirectory().dir("src"));
+            task.getOutputDirectory().convention(
+                    project.getLayout().getBuildDirectory().dir("reports/m3/code-clustering"));
+            task.getMode().convention("cluster");
+            task.getFailOn().convention("");
+            task.getMinTokens().convention(12);
+            task.getRadius().convention(3);
+            task.getFileThreshold().convention(0.5);
+            task.getLspProfiles().convention("");
+            task.getLspServers().convention("");
+            task.getLspProperties().convention(java.util.Map.of());
+        });
     }
 
     private static void analyzerDefaults(Project project, M3NormalizeAnalyzerXmlTask task,
