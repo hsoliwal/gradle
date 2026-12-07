@@ -409,3 +409,9 @@ classification, not a new matcher, ABI proof, or recipe execution.
 See `m3/quality-bridge/docs/MAVEN320_SEMANTIC_OPERATOR_PARITY.md`.
 The new Java21 Maven producer / JDK17+21 Gradle consumer CI remains
 unexecuted until real hosted acceptance is recorded.
+
+### 2026-12-07: actual LSP front-end execution through the existing Gradle runner (qualification candidate)
+
+Retain merged #89's two historical source pins and SARIF TestKit cases. Its Maven LSP source tests do not by themselves execute the Gradle receiver. The additive `m3-live-cdt-sarif-crossfork-20261207` lane builds original Maven source at `9708f347d7efa09d0da0b25524637639a09c0e5d` (including #370), checks original owner Git blobs, uses the actual host `clangd`, runs the same Maven `CodeClustering` CLI directly and through `m3PolyglotPlan`/`m3PolyglotRun`, refuses incorrect engine and converter pins, compares all five original report files, and repeats without cache reuse. The synthetic CodeQL-shaped SARIF is a converter parity fixture, not a real CodeQL analysis; the existing `m3NormalizeAnalyzerXml` must preserve PARTIAL and refuse #370 input ancestor aliases. No native Gradle analyzer, parser, LSP implementation or production source changes. CI execution, licensed real CodeQL, other language servers, full reactor/history, and independent promotion remain HOLD until receipts exist. Host binaries are observed and hashed, not claimed reproducible.
+
+Script: `m3/quality-bridge/scripts/qualify-live-crossfork.py`; locally executed admission self-tests 3/3 PASS and Python compile PASS. These are not the real cross-fork receipt. Existing Apache-2.0 source and binary license obligations remain.
