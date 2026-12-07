@@ -73,4 +73,10 @@ require_once "test --tests '*M3NormalizeAnalyzerXmlTaskTest.realMavenSarif*' --r
 require_once "Reject missing or skipped real adapter test receipts"
 require_once "mvn -B -ntp -f m3-maven-current-lsp/tools/code-clustering-lsp/pom.xml verify"
 
+# The real Gradle consumer lane supplements original source tests.
+require_once "  m3-live-cdt-sarif-crossfork-20261207:"
+require_once "ref: 9708f347d7efa09d0da0b25524637639a09c0e5d"
+require_once "python3 m3/quality-bridge/scripts/qualify-live-crossfork.py --self-test"
+require_once "Execute real CDT via original Maven and Gradle, then SARIF parity and input alias refusal"
+
 printf '%s\n' "PASS: historical and current source-pinned M3 Gradle/Maven CI lanes retained"
