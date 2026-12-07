@@ -411,6 +411,9 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: m3-gradle-live-crossfork
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -422,23 +425,25 @@ jobs:
           path: m3-maven-live-crossfork
           persist-credentials: false
       - name: Require original host toolchain and unchanged source owners
+        working-directory: m3-gradle-live-crossfork
         run: |
           if ! command -v clangd; then sudo apt-get update && sudo apt-get install -y clangd; fi
           clangd --version
           mvn --version
           test -x ./gradlew
-          test "$(git -C m3-maven-live-crossfork rev-parse HEAD)" = 9708f347d7efa09d0da0b25524637639a09c0e5d
-          test "$(git -C m3-maven-live-crossfork rev-parse HEAD:tools/code-clustering/src/main/java/org/apache/maven/plugins/clustering/CodeClustering.java)" = ddb778f5e143bcbb0b35e46ca8dfcfdfc61e77b4
-          test "$(git -C m3-maven-live-crossfork rev-parse HEAD:tools/code-clustering-lsp/src/main/java/org/apache/maven/plugins/clustering/lsp/LspFrontEnd.java)" = 0792dfc155a08a7bbcd454da37d64b16d9cedd06
-          test "$(git -C m3-maven-live-crossfork rev-parse HEAD:tools/m3-analyzer-report-adapter/src/main/java/io/synexia/maven/analysis/NormalizeCli.java)" = a7972988d0c39b1615a7afeeb933a391162d9487
-          test "$(git -C m3-maven-live-crossfork rev-parse HEAD:tools/m3-polyglot-maven-plugin/src/main/java/io/synexia/maven/polyglot/TaskRunner.java)" = d5d278728c56a85f59b07f0a63a88ac6979a1a40
+          test "$(git -C ../m3-maven-live-crossfork rev-parse HEAD)" = 9708f347d7efa09d0da0b25524637639a09c0e5d
+          test "$(git -C ../m3-maven-live-crossfork rev-parse HEAD:tools/code-clustering/src/main/java/org/apache/maven/plugins/clustering/CodeClustering.java)" = ddb778f5e143bcbb0b35e46ca8dfcfdfc61e77b4
+          test "$(git -C ../m3-maven-live-crossfork rev-parse HEAD:tools/code-clustering-lsp/src/main/java/org/apache/maven/plugins/clustering/lsp/LspFrontEnd.java)" = 0792dfc155a08a7bbcd454da37d64b16d9cedd06
+          test "$(git -C ../m3-maven-live-crossfork rev-parse HEAD:tools/m3-analyzer-report-adapter/src/main/java/io/synexia/maven/analysis/NormalizeCli.java)" = a7972988d0c39b1615a7afeeb933a391162d9487
+          test "$(git -C ../m3-maven-live-crossfork rev-parse HEAD:tools/m3-polyglot-maven-plugin/src/main/java/io/synexia/maven/polyglot/TaskRunner.java)" = d5d278728c56a85f59b07f0a63a88ac6979a1a40
           test "$(git rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3QualityPlugin.java)" = aabb6985ef91d67a9a77c928e200cc5931cab33b
           test "$(git rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3PolyglotManifestTask.java)" = 3324328b8ba82b79ad9d911085acc60d13c96dc2
           test "$(git rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3NormalizeAnalyzerXmlTask.java)" = 7b4ad02424abd89350470ee760dd9d94d0e605b2
       - name: Execute real CDT via original Maven and Gradle, then SARIF parity and input alias refusal
+        working-directory: m3-gradle-live-crossfork
         run: |
           python3 m3/quality-bridge/scripts/qualify-live-crossfork.py --self-test
-          python3 m3/quality-bridge/scripts/qualify-live-crossfork.py "$GITHUB_WORKSPACE/m3-maven-live-crossfork" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/m3-live-crossfork-20261207"
+          python3 m3/quality-bridge/scripts/qualify-live-crossfork.py "$GITHUB_WORKSPACE/m3-maven-live-crossfork" "$GITHUB_WORKSPACE/m3-gradle-live-crossfork" "$RUNNER_TEMP/m3-live-crossfork-20261207"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -450,4 +455,6 @@ jobs:
             ${{ runner.temp }}/m3-live-crossfork-20261207/via-gradle/*.tsv
             ${{ runner.temp }}/m3-live-crossfork-20261207/direct.tsv
             ${{ runner.temp }}/m3-live-crossfork-20261207/direct.sha256
+            ${{ runner.temp }}/m3-live-crossfork-20261207/accepted-gradle.tsv
+            ${{ runner.temp }}/m3-live-crossfork-20261207/accepted-gradle.sha256
           if-no-files-found: warn
