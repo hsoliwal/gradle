@@ -687,6 +687,18 @@ jobs:
       fail-fast: false
       matrix:
         java: ['17', '21']
+        producer: [post385, post386]
+        include:
+          - producer: post385
+            maven_ref: 5376afaf89d9a5633c2b5bb6538802a8feba0959
+            lsp_tree: c309bca82977b70865b0644febb99af25c8c2928
+          - producer: post386
+            maven_ref: de38dbf24050c3175b1f624d518be5770cc97f4b
+            lsp_tree: 20c2be193ce46c43b8f1e35badd90f2f16e3bb49
+    env:
+      M3_MAVEN_REF: ${{ matrix.maven_ref }}
+      M3_LSP_TREE: ${{ matrix.lsp_tree }}
+      M3_PRODUCER: ${{ matrix.producer }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -695,7 +707,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: hsoliwal/maven
-          ref: 5376afaf89d9a5633c2b5bb6538802a8feba0959
+          ref: ${{ matrix.maven_ref }}
           path: m3-maven-post385
           persist-credentials: false
       - uses: actions/setup-java@v4
@@ -705,9 +717,9 @@ jobs:
       - name: Verify exact merged Maven LSP module trees and unchanged Gradle receiver
         run: |
           set -eu
-          test "$(git -C m3-maven-post385 rev-parse HEAD)" = 5376afaf89d9a5633c2b5bb6538802a8feba0959
+          test "$(git -C m3-maven-post385 rev-parse HEAD)" = "$M3_MAVEN_REF"
           test "$(git -C m3-maven-post385 rev-parse HEAD:tools/code-clustering)" = 2c9135acf6e5d35f2a7d53c8bb9e06c14562cf36
-          test "$(git -C m3-maven-post385 rev-parse HEAD:tools/code-clustering-lsp)" = c309bca82977b70865b0644febb99af25c8c2928
+          test "$(git -C m3-maven-post385 rev-parse HEAD:tools/code-clustering-lsp)" = "$M3_LSP_TREE"
           test "$(git -C m3-gradle-post385 rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3CodeClusteringCommands.java)" = c352c1d0d86a7c8b849d077b3da8b50da358f924
           test "$(git -C m3-gradle-post385 rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3CodeClusteringTask.java)" = 26a0917d35c4c2eb3089f672ecd201c585e989e5
           test "$(git -C m3-gradle-post385 rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3QualityCommands.java)" = be54216c2e51d269b4dae24f828e8bb06ebc1df9
@@ -727,6 +739,12 @@ jobs:
           for marker in 'lsp initialization cleanup: all checks passed' 'PASS failed initialization child terminated before return' 'PASS interruption caller interrupt restored'; do
             grep -F "$marker" "$RUNNER_TEMP/m3-post385-build/lsp.log"
           done
+          if [ "$M3_PRODUCER" = post386 ]; then
+            grep -F 'PASS interrupt remote pending request cancelled' "$RUNNER_TEMP/m3-post385-build/lsp.log"
+            grep -F 'lsp request cancellation: all checks passed' "$RUNNER_TEMP/m3-post385-build/lsp.log"
+          fi
+          printf '%s\n' "$M3_MAVEN_REF" > "$RUNNER_TEMP/m3-post385-build/maven-ref.log"
+          printf '%s\n' "$M3_LSP_TREE" > "$RUNNER_TEMP/m3-post385-build/lsp-tree.log"
           mvn -B -ntp -Dmaven.repo.local="$RUNNER_TEMP/m3-post385-m2" -f m3-maven-post385/tools/code-clustering-lsp/pom.xml dependency:build-classpath -DincludeScope=runtime -DexcludeArtifactIds=maven-code-clustering-plugin -Dmdep.outputFile="$RUNNER_TEMP/m3-post385-build/providers.classpath"
           test -s "$RUNNER_TEMP/m3-post385-build/providers.classpath"
       - name: Exercise the merged original LSP provider in existing Gradle TestKit contracts
@@ -768,7 +786,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: m3-post385-lsp-jdk${{ matrix.java }}
+          name: m3-lsp-${{ matrix.producer }}-jdk${{ matrix.java }}
           path: |
             ${{ runner.temp }}/m3-post385-build/*.log
             ${{ runner.temp }}/m3-post385-build/*.xml
