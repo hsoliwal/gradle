@@ -8,9 +8,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 
 import javax.inject.Inject;
 
@@ -136,7 +133,7 @@ public abstract class M3ReviewAnalysisTask extends DefaultTask {
     /** Atom: original file bytes, bounded no-follow admission and exact SHA-256. */
     private static M3AnalysisV1.Snapshot verifiedReport(Path path, String expected) {
         byte[] bytes = checkedReport(path);
-        if (expected == null || !expected.matches("[0-9a-f]{64}") || !digest(bytes).equals(expected)) {
+        if (expected == null || !expected.matches("[0-9a-f]{64}") || !M3AnalysisV1.sha256(bytes).equals(expected)) {
             throw new GradleException("M3 analysis report digest does not match the declared source receipt");
         }
         try {
@@ -167,21 +164,10 @@ public abstract class M3ReviewAnalysisTask extends DefaultTask {
                     || Files.size(path) > M3AnalysisV1.MAX_BYTES) {
                 throw new GradleException("M3 report must be a bounded, regular non-symlink file");
             }
-            byte[] bytes = Files.readAllBytes(path);
-            if (bytes.length > M3AnalysisV1.MAX_BYTES) {
-                throw new GradleException("M3 report grew beyond the byte budget");
-            }
-            return bytes;
+            return M3AnalysisV1.readBounded(path, M3AnalysisV1.MAX_BYTES);
         } catch (IOException unreadable) {
             throw new GradleException("Cannot read original M3 analyzer report", unreadable);
         }
     }
 
-    private static String digest(byte[] bytes) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
-        } catch (NoSuchAlgorithmException impossible) {
-            throw new AssertionError(impossible);
-        }
-    }
 }

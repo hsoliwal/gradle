@@ -5,13 +5,20 @@
 package io.synexia.gradle.quality;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Comparator;
+import java.util.HexFormat;
 import java.util.Objects;
 
 /**
@@ -36,6 +43,37 @@ public final class M3AnalysisV1 {
             .thenComparing(Finding::message);
 
     private M3AnalysisV1() {}
+
+    /** Read one bounded regular-file snapshot; never consume an unbounded growing file. */
+    static byte[] readBounded(Path path, int bound) throws IOException {
+        if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) || Files.size(path) > bound) {
+            throw new IOException("M3 input must be a bounded, regular non-symlink file");
+        }
+        try (InputStream input = Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS)) {
+            return readBounded(input, bound);
+        }
+    }
+
+    /** At most one byte beyond the budget is consumed to distinguish exact-limit input. */
+    static byte[] readBounded(InputStream input, int bound) throws IOException {
+        if (bound < 0 || bound == Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("invalid M3 input byte budget");
+        }
+        byte[] bytes = input.readNBytes(bound + 1);
+        if (bytes.length > bound) {
+            throw new IOException("M3 input grew beyond the byte budget");
+        }
+        return bytes;
+    }
+
+    /** Hash the same immutable-by-convention local bytes supplied to the wire parser. */
+    static String sha256(byte[] bytes) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new AssertionError(impossible);
+        }
+    }
 
     public enum Status {
         COMPLETE,
