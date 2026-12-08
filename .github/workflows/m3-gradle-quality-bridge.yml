@@ -115,6 +115,13 @@ jobs:
           java-version: ${{ matrix.java }}
       - name: Guard M3 cross-fork qualification lanes against lost merges
         run: sh m3/quality-bridge/scripts/verify-quality-workflow.sh
+      - name: Verify bounded analyzer snapshot bytes with the original standalone reader
+        run: |
+          mkdir "$RUNNER_TEMP/m3-analysis-snapshot-classes"
+          javac --release 17 -Xlint:all -Werror -d "$RUNNER_TEMP/m3-analysis-snapshot-classes" \
+            m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3AnalysisV1.java \
+            m3/quality-bridge/src/test/java/io/synexia/gradle/quality/M3AnalysisV1SnapshotContractMain.java
+          java -cp "$RUNNER_TEMP/m3-analysis-snapshot-classes" io.synexia.gradle.quality.M3AnalysisV1SnapshotContractMain
       - name: Verify Java 17 portable backend argv contract without Gradle dependencies
         run: sh m3/quality-bridge/scripts/verify-portable-backends.sh
       - name: Verify original Maven JDK21 fingerprint argv contract without Gradle dependencies
@@ -526,7 +533,7 @@ jobs:
           test "$(git -C ../m3-maven-live-crossfork rev-parse HEAD:tools/m3-polyglot-maven-plugin/src/main/java/io/synexia/maven/polyglot/TaskRunner.java)" = d5d278728c56a85f59b07f0a63a88ac6979a1a40
           test "$(git rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3QualityPlugin.java)" = bd5defcf06a1d9cec38a2445f5f6324ee6232c41
           test "$(git rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3PolyglotManifestTask.java)" = 3324328b8ba82b79ad9d911085acc60d13c96dc2
-          test "$(git rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3NormalizeAnalyzerXmlTask.java)" = 7b4ad02424abd89350470ee760dd9d94d0e605b2
+          test "$(git rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3NormalizeAnalyzerXmlTask.java)" = f7c9267f87c7da3f73e34467c7619fcd50ad8279
       - name: Execute real CDT via original Maven and Gradle, then SARIF parity and input alias refusal
         working-directory: m3-gradle-live-crossfork
         run: |
@@ -577,8 +584,8 @@ jobs:
           test "$(git -C m3-maven-post371 rev-parse HEAD:tools/m3-analyzer-report-adapter/src/main/java/io/synexia/maven/analysis/SarifJsonReader.java)" = 7bef044ec097c5305a85f01410297e4fb37a12ff
           test "$(git -C m3-maven-post371 rev-parse HEAD:tools/m3-analyzer-report-adapter/src/test/java/io/synexia/maven/analysis/AnalyzerXmlNormalizerContractTestMain.java)" = 78e12b879ab02180aff7a5df9b85ff121f739eda
           test "$(git -C m3-gradle-post371 rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3QualityPlugin.java)" = bd5defcf06a1d9cec38a2445f5f6324ee6232c41
-          test "$(git -C m3-gradle-post371 rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3NormalizeAnalyzerXmlTask.java)" = 7b4ad02424abd89350470ee760dd9d94d0e605b2
-          test "$(git -C m3-gradle-post371 rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3AnalysisV1.java)" = b5a6c26ff793ace834b35a9ec449fb05812b1550
+          test "$(git -C m3-gradle-post371 rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3NormalizeAnalyzerXmlTask.java)" = f7c9267f87c7da3f73e34467c7619fcd50ad8279
+          test "$(git -C m3-gradle-post371 rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3AnalysisV1.java)" = 10e928577d6c39e5e3c757735ce26075652454c1
       - name: Build original reconciled Maven adapter and execute its complete module tests
         run: mvn -B -ntp -f m3-maven-post371/tools/m3-analyzer-report-adapter/pom.xml verify
       - name: Qualify original descriptor severity and URI root through Gradle review and cache replay
@@ -627,9 +634,9 @@ jobs:
           test "$(git -C m3-maven-post379 rev-parse HEAD:tools/m3-analyzer-report-adapter/src/main/java/io/synexia/maven/analysis/SarifJsonReader.java)" = 01000150c2a684172ae656d6f15e01bf93830603
           test "$(git -C m3-maven-post379 rev-parse HEAD:tools/m3-analyzer-report-adapter/src/test/java/io/synexia/maven/analysis/AnalyzerXmlNormalizerContractTestMain.java)" = 89301a38be91087b2a797c3a3a6646527da11b83
           test "$(git -C m3-gradle-post379 rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3QualityPlugin.java)" = bd5defcf06a1d9cec38a2445f5f6324ee6232c41
-          test "$(git -C m3-gradle-post379 rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3NormalizeAnalyzerXmlTask.java)" = 7b4ad02424abd89350470ee760dd9d94d0e605b2
-          test "$(git -C m3-gradle-post379 rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3AnalysisV1.java)" = b5a6c26ff793ace834b35a9ec449fb05812b1550
-          test "$(git -C m3-gradle-post379 rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3ReviewAnalysisTask.java)" = d0acf5f8661d85e8bbd511dd4c0da432994ae7f0
+          test "$(git -C m3-gradle-post379 rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3NormalizeAnalyzerXmlTask.java)" = f7c9267f87c7da3f73e34467c7619fcd50ad8279
+          test "$(git -C m3-gradle-post379 rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3AnalysisV1.java)" = 10e928577d6c39e5e3c757735ce26075652454c1
+          test "$(git -C m3-gradle-post379 rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3ReviewAnalysisTask.java)" = 62339d8cbe2a4934407806a32eff1c844e0c48a9
       - name: Build original merged Maven 379 adapter and execute its complete module tests
         run: |
           set -o pipefail

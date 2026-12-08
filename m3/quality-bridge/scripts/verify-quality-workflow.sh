@@ -98,4 +98,10 @@ require_once "ref: 62b6b99a0d2a84eaf55d6a01c9abfe8b2fb68347"
 require_once "Qualify original V5 artifact identities through Gradle review and fresh cache replay"
 require_once ' --artifact-identity'
 
+# Receiver byte-snapshot repair must retain standalone regression coverage and refreshed pins.
+require_once "Verify bounded analyzer snapshot bytes with the original standalone reader"
+require_count 3 "f7c9267f87c7da3f73e34467c7619fcd50ad8279"
+require_count 2 "10e928577d6c39e5e3c757735ce26075652454c1"
+require_once "62339d8cbe2a4934407806a32eff1c844e0c48a9"
+
 printf '%s\n' "PASS: historical and current source-pinned M3 Gradle/Maven CI lanes retained"

@@ -5,12 +5,10 @@
 package io.synexia.gradle.quality;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 import java.util.List;
 
 import javax.inject.Inject;
@@ -37,7 +35,7 @@ import org.gradle.process.ExecOperations;
  */
 @UntrackedTask(because = "Original analyzer execution and provenance are not owned by this task")
 public abstract class M3NormalizeAnalyzerXmlTask extends DefaultTask {
-    private static final long MAX_JAR_BYTES = 64 * 1024 * 1024L;
+    private static final int MAX_JAR_BYTES = 64 * 1024 * 1024;
 
     @Input
     public abstract Property<String> getJavaExecutable();
@@ -115,12 +113,14 @@ public abstract class M3NormalizeAnalyzerXmlTask extends DefaultTask {
             throw new GradleException("M3 normalizer did not publish its bounded report and digest");
         }
         try {
-            String digest = Files.readString(digestFile).strip();
-            if (!digest.matches("[0-9a-f]{64}")
-                    || !sha256(report, M3AnalysisV1.MAX_BYTES).equals(digest)) {
+            String digest = new String(M3AnalysisV1.readBounded(digestFile, 128),
+                    StandardCharsets.UTF_8).strip();
+            // A second filesystem read could parse bytes different from the accepted digest.
+            byte[] bytes = M3AnalysisV1.readBounded(report, M3AnalysisV1.MAX_BYTES);
+            if (!digest.matches("[0-9a-f]{64}") || !M3AnalysisV1.sha256(bytes).equals(digest)) {
                 throw new GradleException("M3 normalizer output digest mismatch");
             }
-            var normalized = M3AnalysisV1.parse(Files.readAllBytes(report));
+            var normalized = M3AnalysisV1.parse(bytes);
             if (!normalized.status().name().equals(getOriginalStatus().get())) {
                 throw new GradleException("M3 normalizer changed the original analyzer status");
             }
@@ -163,13 +163,13 @@ public abstract class M3NormalizeAnalyzerXmlTask extends DefaultTask {
         }
     }
 
-    private static String sha256(Path file, long bound) {
+    private static String sha256(Path file, int bound) {
         if (!regular(file, bound)) {
             throw new GradleException("M3 analyzer input is missing or beyond its byte budget");
         }
         try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file)));
-        } catch (IOException | NoSuchAlgorithmException failure) {
+            return M3AnalysisV1.sha256(M3AnalysisV1.readBounded(file, bound));
+        } catch (IOException failure) {
             throw new GradleException("Cannot hash M3 analyzer file", failure);
         }
     }

@@ -42,8 +42,8 @@ GRADLE_BLOBS = {
     'm3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3QualityPlugin.java': 'bd5defcf06a1d9cec38a2445f5f6324ee6232c41',
     'm3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3PolyglotManifestTask.java': '3324328b8ba82b79ad9d911085acc60d13c96dc2',
     'm3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3PolyglotCommands.java': '0ff1544e6698c138112e5325d968c0a69f9d8b53',
-    'm3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3NormalizeAnalyzerXmlTask.java': '7b4ad02424abd89350470ee760dd9d94d0e605b2',
-    'm3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3AnalysisV1.java': 'b5a6c26ff793ace834b35a9ec449fb05812b1550',
+    'm3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3NormalizeAnalyzerXmlTask.java': 'f7c9267f87c7da3f73e34467c7619fcd50ad8279',
+    'm3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3AnalysisV1.java': '10e928577d6c39e5e3c757735ce26075652454c1',
     'm3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3AnalyzerAdapterCommands.java': '3e80d77a9e0a58cf47bd355a6f773ae567e0a1c0',
 }
 
