@@ -71,6 +71,14 @@ def reports(path, expected=None):
     return values
 
 
+def assert_no_published_reports(target):
+    # Gradle may create a declared @OutputDirectory before invoking the task.
+    # An absent or empty real directory is not a published report.
+    require(not target.is_symlink() and (not target.exists()
+            or (target.is_dir() and not any(target.iterdir()))),
+            'incorrect engine pin published reports')
+
+
 def positive_atoms(output):
     with (output / 'ATOM_HASHES.tsv').open(encoding='utf-8', newline='') as f:
         reader = csv.DictReader(f, delimiter='\t')
@@ -92,7 +100,7 @@ def build_fixture(root, engine, providers, java, profile, command, gradle):
              " engineJar.set(layout.projectDirectory.file('vendor/engine.jar'))",
              " engineSha256.set(pinnedEngineSha)",
              " javaExecutable.set(" + groovy(java) + ")", " minTokens.set(12)", " radius.set(3)",
-             " fileThreshold.set(0.5)", " lspTimeoutSeconds.set(20)",
+             " fileThreshold.set(0.5d)", " lspTimeoutSeconds.set(20)",
              " lspProfiles.set(" + groovy(profile) + ")"]
     for p in providers:
         build += [" providerJars.from(layout.projectDirectory.file(" + groovy('vendor/' + p.name) + "))",
@@ -157,7 +165,7 @@ def qualify(ns):
                 g=build_fixture(root,local_engine,local_providers,java,profile,quoted,ns.gradle.resolve())
                 # A real pinned adapter, not a fabricated task, must refuse incorrect engine bytes before publication.
                 run([*g,'-PengineSha='+'0'*64,'m3CodeClustering'],root,work/(mode+'-wrong-pin.log'),env,'M3 polyglot engine SHA-256 mismatch')
-                require(not target.exists(),'incorrect engine pin published reports')
+                assert_no_published_reports(target)
                 command=[*g,'-PengineSha='+ep,'--configuration-cache','--configuration-cache-problems=fail','m3CodeClustering']
                 first=run(command,root,work/(mode+'-gradle.log'),env);task_receipt(first);receipts(first,mode,str(server or ''));reports(target,expected)
                 shutil.copytree(target,root/'accepted-gradle');shutil.rmtree(target)
@@ -176,9 +184,71 @@ def qualify(ns):
         (work/'receipt.json').write_text(json.dumps(receipt,indent=2,sort_keys=True)+'\n',encoding='utf-8')
 
 
+def fixture_contract_tests():
+    import tempfile
+    import unittest
+
+    class FixtureContract(unittest.TestCase):
+        def test_native_double_literal(self):
+            with tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                build_fixture(root, root/'engine.jar', [], '/jdk 21/java', 'cdt', '/tools/clangd', root)
+                generated = (root/'build.gradle').read_text(encoding='utf-8')
+                self.assertIn(' fileThreshold.set(0.5d)\n', generated)
+                self.assertNotIn('fileThreshold.set(0.5)', generated)
+                self.assertIn("javaExecutable.set('/jdk 21/java')", generated)
+
+        def test_absent_and_empty_are_not_publication(self):
+            with tempfile.TemporaryDirectory() as temp:
+                target = Path(temp)/'reports'
+                assert_no_published_reports(target)
+                target.mkdir()
+                assert_no_published_reports(target)
+
+        def test_nonempty_directory_refused(self):
+            with tempfile.TemporaryDirectory() as temp:
+                target = Path(temp)/'reports'; target.mkdir()
+                for name in REPORTS:
+                    with self.subTest(name=name):
+                        report = target/name
+                        report.write_bytes(b'published')
+                        with self.assertRaisesRegex(RuntimeError, 'incorrect engine pin published reports'):
+                            assert_no_published_reports(target)
+                        report.unlink()
+                (target/'unexpected').mkdir()
+                with self.assertRaisesRegex(RuntimeError, 'incorrect engine pin published reports'):
+                    assert_no_published_reports(target)
+
+        def test_regular_file_refused(self):
+            with tempfile.TemporaryDirectory() as temp:
+                target = Path(temp)/'reports'; target.write_bytes(b'')
+                with self.assertRaisesRegex(RuntimeError, 'incorrect engine pin published reports'):
+                    assert_no_published_reports(target)
+
+        def test_symlink_and_dangling_alias_refused(self):
+            with tempfile.TemporaryDirectory() as temp:
+                root = Path(temp); real = root/'real'; real.mkdir()
+                target = root/'reports'
+                for destination in (real, root/'missing'):
+                    target.symlink_to(destination, target_is_directory=True)
+                    with self.assertRaisesRegex(RuntimeError, 'incorrect engine pin published reports'):
+                        assert_no_published_reports(target)
+                    target.unlink()
+
+    result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(FixtureContract))
+    require(result.wasSuccessful(), 'native fixture contract self-test failed')
+
+
 if __name__=='__main__':
+    import sys
+    if sys.argv[1:] == ['--self-test']:
+        fixture_contract_tests()
+        raise SystemExit(0)
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--engine',type=Path,required=True);p.add_argument('--provider',type=Path,action='append',required=True)
     p.add_argument('--witness',type=Path,required=True);p.add_argument('--work',type=Path,required=True)
     p.add_argument('--clangd');p.add_argument('--gradle',type=Path)
-    qualify(p.parse_args())
+    ns = p.parse_args()
+    if ns.gradle is not None:
+        fixture_contract_tests()
+    qualify(ns)
