@@ -595,3 +595,70 @@ jobs:
             ${{ runner.temp }}/m3-post371-sarif/*.log
             ${{ runner.temp }}/m3-post371-sarif/receipt.json
           if-no-files-found: warn
+
+  # Preserve historical #376; qualify the merged #379 artifact-identity receiver.
+  m3-post379-original-sarif-crossfork:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        java: ['17', '21']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: m3-gradle-post379
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: hsoliwal/maven
+          ref: 62b6b99a0d2a84eaf55d6a01c9abfe8b2fb68347
+          path: m3-maven-post379
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - name: Verify exact merged Maven 379 source and unchanged Gradle receiver
+        run: |
+          test "$(git -C m3-maven-post379 rev-parse HEAD)" = 62b6b99a0d2a84eaf55d6a01c9abfe8b2fb68347
+          test "$(git -C m3-maven-post379 rev-parse HEAD:tools/m3-analyzer-report-adapter)" = 1070528eb54f494723f1c5aa610197f37676eac7
+          test "$(git -C m3-maven-post379 rev-parse HEAD:tools/m3-analyzer-report-adapter/src/main/java/io/synexia/maven/analysis/NormalizeCli.java)" = f339e7ee3b26f2072d51c5ad814ff4b01ebab941
+          test "$(git -C m3-maven-post379 rev-parse HEAD:tools/m3-analyzer-report-adapter/src/main/java/io/synexia/maven/analysis/SarifJsonReader.java)" = 01000150c2a684172ae656d6f15e01bf93830603
+          test "$(git -C m3-maven-post379 rev-parse HEAD:tools/m3-analyzer-report-adapter/src/test/java/io/synexia/maven/analysis/AnalyzerXmlNormalizerContractTestMain.java)" = 89301a38be91087b2a797c3a3a6646527da11b83
+          test "$(git -C m3-gradle-post379 rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3QualityPlugin.java)" = bd5defcf06a1d9cec38a2445f5f6324ee6232c41
+          test "$(git -C m3-gradle-post379 rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3NormalizeAnalyzerXmlTask.java)" = 7b4ad02424abd89350470ee760dd9d94d0e605b2
+          test "$(git -C m3-gradle-post379 rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3AnalysisV1.java)" = b5a6c26ff793ace834b35a9ec449fb05812b1550
+          test "$(git -C m3-gradle-post379 rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3ReviewAnalysisTask.java)" = d0acf5f8661d85e8bbd511dd4c0da432994ae7f0
+      - name: Build original merged Maven 379 adapter and execute its complete module tests
+        run: |
+          set -o pipefail
+          mkdir "$RUNNER_TEMP/m3-post379-build"
+          java -version 2>&1 | tee "$RUNNER_TEMP/m3-post379-build/java-version.log"
+          mvn -version 2>&1 | tee "$RUNNER_TEMP/m3-post379-build/maven-version.log"
+          mvn -B -ntp -f m3-maven-post379/tools/m3-analyzer-report-adapter/pom.xml verify 2>&1 | tee "$RUNNER_TEMP/m3-post379-build/maven-verify.log"
+          for marker in M3_ANALYZER_CODEQL_SARIF_CONTRACT_PASS M3_ANALYZER_SARIF_ARTIFACT_IDENTITY_CONTRACT_PASS M3_ANALYZER_SYMLINK_CONTRACT_PASS M3_ANALYZER_XML_ADAPTER_CONTRACT_PASS 'PASS: 8 ECJ/javac diagnostics contract cases'; do
+            grep -F "$marker" "$RUNNER_TEMP/m3-post379-build/maven-verify.log"
+          done
+      - name: Qualify original V5 artifact identities through Gradle review and fresh cache replay
+        run: |
+          jar="$GITHUB_WORKSPACE/m3-maven-post379/tools/m3-analyzer-report-adapter/target/m3-analyzer-report-adapter-0.1.0-SNAPSHOT.jar"
+          test -s "$jar"
+          sha256sum "$jar" | tee "$RUNNER_TEMP/m3-post379-build/adapter.sha256"
+          python3 "$GITHUB_WORKSPACE/m3-gradle-post379/m3/quality-bridge/scripts/qualify-post371-sarif.py" --adapter "$jar" --gradle "$GITHUB_WORKSPACE/m3-gradle-post379" --work "$RUNNER_TEMP/m3-post379-sarif" --artifact-identity
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m3-post379-sarif-jdk${{ matrix.java }}
+          path: |
+            ${{ runner.temp }}/m3-post379-build/*
+            ${{ runner.temp }}/m3-post379-sarif/*.log
+            ${{ runner.temp }}/m3-post379-sarif/receipt.json
+            ${{ runner.temp }}/m3-post379-sarif/*/fixture.sarif
+            ${{ runner.temp }}/m3-post379-sarif/*/direct.tsv
+            ${{ runner.temp }}/m3-post379-sarif/*/direct.sha256
+            ${{ runner.temp }}/m3-post379-sarif/*/accepted-gradle.tsv
+            ${{ runner.temp }}/m3-post379-sarif/*/accepted-gradle.sha256
+            ${{ runner.temp }}/m3-post379-sarif/*/build/reports/m3/import/analysis.tsv
+            ${{ runner.temp }}/m3-post379-sarif/*/build/reports/m3/import/analysis.sha256
+          if-no-files-found: warn
