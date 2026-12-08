@@ -104,4 +104,11 @@ require_count 3 "f7c9267f87c7da3f73e34467c7619fcd50ad8279"
 require_count 2 "10e928577d6c39e5e3c757735ce26075652454c1"
 require_once "62339d8cbe2a4934407806a32eff1c844e0c48a9"
 
+# New source owner closure does not replace any original historical lane.
+require_once "  m3-post385-lsp-crossfork:"
+require_once "ref: 5376afaf89d9a5633c2b5bb6538802a8feba0959"
+require_once "c309bca82977b70865b0644febb99af25c8c2928"
+require_once "Qualify merged LSP with real clangd and original fallback through fresh Gradle cache replay"
+require_once "PASS: post385 original clustering TestKit cases executed without skips"
+
 printf '%s\n' "PASS: historical and current source-pinned M3 Gradle/Maven CI lanes retained"

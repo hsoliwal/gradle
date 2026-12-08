@@ -669,3 +669,106 @@ jobs:
             ${{ runner.temp }}/m3-post379-sarif/*/build/reports/m3/import/analysis.tsv
             ${{ runner.temp }}/m3-post379-sarif/*/build/reports/m3/import/analysis.sha256
           if-no-files-found: warn
+
+  # Preserve every older producer pin; separately exercise the merged LSP cleanup receiver.
+  m3-post385-lsp-crossfork:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        java: ['17', '21']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: m3-gradle-post385
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: hsoliwal/maven
+          ref: 5376afaf89d9a5633c2b5bb6538802a8feba0959
+          path: m3-maven-post385
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - name: Verify exact merged Maven LSP module trees and unchanged Gradle receiver
+        run: |
+          set -eu
+          test "$(git -C m3-maven-post385 rev-parse HEAD)" = 5376afaf89d9a5633c2b5bb6538802a8feba0959
+          test "$(git -C m3-maven-post385 rev-parse HEAD:tools/code-clustering)" = 2c9135acf6e5d35f2a7d53c8bb9e06c14562cf36
+          test "$(git -C m3-maven-post385 rev-parse HEAD:tools/code-clustering-lsp)" = c309bca82977b70865b0644febb99af25c8c2928
+          test "$(git -C m3-gradle-post385 rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3CodeClusteringCommands.java)" = c352c1d0d86a7c8b849d077b3da8b50da358f924
+          test "$(git -C m3-gradle-post385 rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3CodeClusteringTask.java)" = 26a0917d35c4c2eb3089f672ecd201c585e989e5
+          test "$(git -C m3-gradle-post385 rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3QualityCommands.java)" = be54216c2e51d269b4dae24f828e8bb06ebc1df9
+          test "$(git -C m3-gradle-post385 rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3PolyglotCommands.java)" = 0ff1544e6698c138112e5325d968c0a69f9d8b53
+          test "$(git -C m3-gradle-post385 rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3ProviderClasspath.java)" = f4732acf4d698d9a01fe1af3fa94ca283ac3660a
+          test "$(git -C m3-gradle-post385 rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3QualityPlugin.java)" = bd5defcf06a1d9cec38a2445f5f6324ee6232c41
+          if ! command -v clangd; then sudo apt-get update && sudo apt-get install -y clangd; fi
+          clangd --version
+      - name: Build original current Maven modules and require executed initialization cleanup contracts
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/m3-post385-build"
+          java -version 2>&1 | tee "$RUNNER_TEMP/m3-post385-build/java.log"
+          mvn -version 2>&1 | tee "$RUNNER_TEMP/m3-post385-build/maven.log"
+          mvn -B -ntp -Dmaven.repo.local="$RUNNER_TEMP/m3-post385-m2" -f m3-maven-post385/tools/code-clustering/pom.xml install 2>&1 | tee "$RUNNER_TEMP/m3-post385-build/engine.log"
+          mvn -B -ntp -Dmaven.repo.local="$RUNNER_TEMP/m3-post385-m2" -f m3-maven-post385/tools/code-clustering-lsp/pom.xml verify 2>&1 | tee "$RUNNER_TEMP/m3-post385-build/lsp.log"
+          for marker in 'lsp initialization cleanup: all checks passed' 'PASS failed initialization child terminated before return' 'PASS interruption caller interrupt restored'; do
+            grep -F "$marker" "$RUNNER_TEMP/m3-post385-build/lsp.log"
+          done
+          mvn -B -ntp -Dmaven.repo.local="$RUNNER_TEMP/m3-post385-m2" -f m3-maven-post385/tools/code-clustering-lsp/pom.xml dependency:build-classpath -DincludeScope=runtime -DexcludeArtifactIds=maven-code-clustering-plugin -Dmdep.outputFile="$RUNNER_TEMP/m3-post385-build/providers.classpath"
+          test -s "$RUNNER_TEMP/m3-post385-build/providers.classpath"
+      - name: Exercise the merged original LSP provider in existing Gradle TestKit contracts
+        working-directory: m3-gradle-post385
+        run: |
+          set -euo pipefail
+          engine="$GITHUB_WORKSPACE/m3-maven-post385/tools/code-clustering/target/maven-code-clustering-plugin-0.1.0-SNAPSHOT.jar"
+          lsp="$GITHUB_WORKSPACE/m3-maven-post385/tools/code-clustering-lsp/target/maven-code-clustering-lsp-0.1.0-SNAPSHOT.jar"
+          test -s "$engine" && test -s "$lsp"
+          M3_CLUSTERING_REQUIRED=true M3_CLUSTERING_JAR="$engine" M3_CLUSTERING_LSP_CLASSPATH="$lsp:$(cat "$RUNNER_TEMP/m3-post385-build/providers.classpath")" \
+            ./gradlew --no-daemon --stacktrace -p m3/quality-bridge test --tests 'io.synexia.gradle.quality.M3CodeClusteringRealEngineTest' --rerun-tasks
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil, os, xml.etree.ElementTree as ET
+          path = Path('m3/quality-bridge/build/test-results/test/TEST-io.synexia.gradle.quality.M3CodeClusteringRealEngineTest.xml')
+          cases = list(ET.parse(path).getroot().iter('testcase'))
+          expected = {'originalClusterAndJoinReportsMatchDirectCliBytes', 'originalCompareFailureRetainsExitThreeAndExactReport', 'originalLspProviderRunsOnlyWhenExplicitlySelectedAndMatchesDirectCli'}
+          assert len(cases) == len(expected) and {c.attrib['name'].removesuffix('()') for c in cases} == expected
+          assert all(not any(c.find(t) is not None for t in ('skipped','failure','error')) for c in cases)
+          shutil.copyfile(path, Path(os.environ['RUNNER_TEMP'])/'m3-post385-build'/path.name)
+          print('PASS: post385 original clustering TestKit cases executed without skips')
+          PY
+      - name: Qualify merged LSP with real clangd and original fallback through fresh Gradle cache replay
+        working-directory: m3-gradle-post385
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/m3-post385-build/argv"
+          src=m3/quality-bridge/src/main/java/io/synexia/gradle/quality
+          javac --release 17 -Xlint:all -Werror -d "$RUNNER_TEMP/m3-post385-build/argv" \
+            "$src/M3QualityCommands.java" "$src/M3PolyglotCommands.java" "$src/M3ProviderClasspath.java" "$src/M3CodeClusteringCommands.java" \
+            m3/quality-bridge/src/test/java/io/synexia/gradle/quality/M3ClusteringArgvWitness.java
+          engine="$GITHUB_WORKSPACE/m3-maven-post385/tools/code-clustering/target/maven-code-clustering-plugin-0.1.0-SNAPSHOT.jar"
+          lsp="$GITHUB_WORKSPACE/m3-maven-post385/tools/code-clustering-lsp/target/maven-code-clustering-lsp-0.1.0-SNAPSHOT.jar"
+          IFS=: read -r -a deps <<< "$(cat "$RUNNER_TEMP/m3-post385-build/providers.classpath")"
+          args=(--provider "$lsp")
+          for dep in "${deps[@]}"; do args+=(--provider "$dep"); done
+          python3 m3/quality-bridge/scripts/qualify-post385-lsp.py --engine "$engine" "${args[@]}" \
+            --witness "$RUNNER_TEMP/m3-post385-build/argv" --gradle "$GITHUB_WORKSPACE/m3-gradle-post385" --work "$RUNNER_TEMP/m3-post385-lsp"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m3-post385-lsp-jdk${{ matrix.java }}
+          path: |
+            ${{ runner.temp }}/m3-post385-build/*.log
+            ${{ runner.temp }}/m3-post385-build/*.xml
+            ${{ runner.temp }}/m3-post385-build/*.classpath
+            ${{ runner.temp }}/m3-post385-lsp/*.log
+            ${{ runner.temp }}/m3-post385-lsp/receipt.json
+            ${{ runner.temp }}/m3-post385-lsp/*/src/fixture.c
+            ${{ runner.temp }}/m3-post385-lsp/*/direct/*.tsv
+            ${{ runner.temp }}/m3-post385-lsp/*/witness/*.tsv
+            ${{ runner.temp }}/m3-post385-lsp/*/accepted-gradle/*.tsv
+            ${{ runner.temp }}/m3-post385-lsp/*/build/reports/m3/code-clustering/*.tsv
+          if-no-files-found: warn
