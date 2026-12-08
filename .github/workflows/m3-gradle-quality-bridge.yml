@@ -687,7 +687,7 @@ jobs:
       fail-fast: false
       matrix:
         java: ['17', '21']
-        producer: [post385, post386]
+        producer: [post385, post386, post388]
         include:
           - producer: post385
             maven_ref: 5376afaf89d9a5633c2b5bb6538802a8feba0959
@@ -695,6 +695,9 @@ jobs:
           - producer: post386
             maven_ref: de38dbf24050c3175b1f624d518be5770cc97f4b
             lsp_tree: 20c2be193ce46c43b8f1e35badd90f2f16e3bb49
+          - producer: post388
+            maven_ref: a62215d12acd820a292e187f020b6a8055952660
+            lsp_tree: 167d8d676051a42a4664a70140119727a7ce8f0e
     env:
       M3_MAVEN_REF: ${{ matrix.maven_ref }}
       M3_LSP_TREE: ${{ matrix.lsp_tree }}
@@ -739,9 +742,14 @@ jobs:
           for marker in 'lsp initialization cleanup: all checks passed' 'PASS failed initialization child terminated before return' 'PASS interruption caller interrupt restored'; do
             grep -F "$marker" "$RUNNER_TEMP/m3-post385-build/lsp.log"
           done
-          if [ "$M3_PRODUCER" = post386 ]; then
+          if [ "$M3_PRODUCER" = post386 ] || [ "$M3_PRODUCER" = post388 ]; then
             grep -F 'PASS interrupt remote pending request cancelled' "$RUNNER_TEMP/m3-post385-build/lsp.log"
             grep -F 'lsp request cancellation: all checks passed' "$RUNNER_TEMP/m3-post385-build/lsp.log"
+          fi
+          if [ "$M3_PRODUCER" = post388 ]; then
+            test "$(grep -c 'PASS LSP range:' "$RUNNER_TEMP/m3-post385-build/lsp.log")" = 16
+            grep -F 'PASS LSP range: CRLF second line max-int end cannot overflow' "$RUNNER_TEMP/m3-post385-build/lsp.log"
+            grep -F 'symbol mapping: all checks passed' "$RUNNER_TEMP/m3-post385-build/lsp.log"
           fi
           printf '%s\n' "$M3_MAVEN_REF" > "$RUNNER_TEMP/m3-post385-build/maven-ref.log"
           printf '%s\n' "$M3_LSP_TREE" > "$RUNNER_TEMP/m3-post385-build/lsp-tree.log"
