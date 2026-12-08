@@ -92,4 +92,10 @@ require_once "  m3-post371-original-sarif-crossfork:"
 require_once "ref: 5e715df4f1eb5bbb332ce63d17ab275b1b3da76a"
 require_once "Qualify original descriptor severity and URI root through Gradle review and cache replay"
 
+# Independent exact merged #379 lane; retain the #376 source and all historical pins.
+require_once "  m3-post379-original-sarif-crossfork:"
+require_once "ref: 62b6b99a0d2a84eaf55d6a01c9abfe8b2fb68347"
+require_once "Qualify original V5 artifact identities through Gradle review and fresh cache replay"
+require_once ' --artifact-identity'
+
 printf '%s\n' "PASS: historical and current source-pinned M3 Gradle/Maven CI lanes retained"
