@@ -122,6 +122,15 @@ jobs:
             m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3AnalysisV1.java \
             m3/quality-bridge/src/test/java/io/synexia/gradle/quality/M3AnalysisV1SnapshotContractMain.java
           java -cp "$RUNNER_TEMP/m3-analysis-snapshot-classes" io.synexia.gradle.quality.M3AnalysisV1SnapshotContractMain
+      - name: Verify bounded engine and SPI artifact streaming digest
+        run: |
+          mkdir "$RUNNER_TEMP/m3-engine-digest-classes"
+          javac --release 17 -Xlint:all -Werror -d "$RUNNER_TEMP/m3-engine-digest-classes" \
+            m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3QualityCommands.java \
+            m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3PolyglotCommands.java \
+            m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3ProviderClasspath.java \
+            m3/quality-bridge/src/test/java/io/synexia/gradle/quality/M3EngineDigestBudgetContractMain.java
+          java -cp "$RUNNER_TEMP/m3-engine-digest-classes" io.synexia.gradle.quality.M3EngineDigestBudgetContractMain
       - name: Verify Java 17 portable backend argv contract without Gradle dependencies
         run: sh m3/quality-bridge/scripts/verify-portable-backends.sh
       - name: Verify original Maven JDK21 fingerprint argv contract without Gradle dependencies
@@ -702,7 +711,7 @@ jobs:
           test "$(git -C m3-gradle-post385 rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3CodeClusteringCommands.java)" = c352c1d0d86a7c8b849d077b3da8b50da358f924
           test "$(git -C m3-gradle-post385 rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3CodeClusteringTask.java)" = 26a0917d35c4c2eb3089f672ecd201c585e989e5
           test "$(git -C m3-gradle-post385 rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3QualityCommands.java)" = be54216c2e51d269b4dae24f828e8bb06ebc1df9
-          test "$(git -C m3-gradle-post385 rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3PolyglotCommands.java)" = 0ff1544e6698c138112e5325d968c0a69f9d8b53
+          test "$(git -C m3-gradle-post385 rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3PolyglotCommands.java)" = 2c520c6050459ad233ea31e7c5517bf7cbcfe768
           test "$(git -C m3-gradle-post385 rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3ProviderClasspath.java)" = f4732acf4d698d9a01fe1af3fa94ca283ac3660a
           test "$(git -C m3-gradle-post385 rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3QualityPlugin.java)" = bd5defcf06a1d9cec38a2445f5f6324ee6232c41
           if ! command -v clangd; then sudo apt-get update && sudo apt-get install -y clangd; fi

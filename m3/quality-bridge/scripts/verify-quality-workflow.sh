@@ -111,4 +111,8 @@ require_once "c309bca82977b70865b0644febb99af25c8c2928"
 require_once "Qualify merged LSP with real clangd and original fallback through fresh Gradle cache replay"
 require_once "PASS: post385 original clustering TestKit cases executed without skips"
 
+# Keep the shared original artifact verifier bound and current receiver identity.
+require_once "Verify bounded engine and SPI artifact streaming digest"
+require_once "2c520c6050459ad233ea31e7c5517bf7cbcfe768"
+
 printf '%s\n' "PASS: historical and current source-pinned M3 Gradle/Maven CI lanes retained"

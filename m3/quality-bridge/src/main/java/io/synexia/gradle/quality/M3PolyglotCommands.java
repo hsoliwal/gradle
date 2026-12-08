@@ -202,13 +202,34 @@ public final class M3PolyglotCommands {
             throw new IllegalStateException("SHA-256 unavailable", unavailable);
         }
         try (InputStream stream = Files.newInputStream(engine, LinkOption.NOFOLLOW_LINKS)) {
-            byte[] bytes = new byte[64 * 1024];
-            for (int length = stream.read(bytes); length != -1; length = stream.read(bytes)) {
-                if (length > 0) digest.update(bytes, 0, length);
-            }
+            updateBoundedDigest(stream, digest, MAX_ENGINE_BYTES);
         }
         if (!HexFormat.of().formatHex(digest.digest()).equals(expectedSha256)) {
             throw new IOException("M3 polyglot engine SHA-256 mismatch");
+        }
+    }
+
+    /** Hash a bounded stream without materializing the JAR; at most one excess byte is read. */
+    static void updateBoundedDigest(InputStream stream, MessageDigest digest, long limit) throws IOException {
+        if (limit < 0) throw new IllegalArgumentException("negative M3 byte budget");
+        byte[] bytes = new byte[64 * 1024];
+        long remaining = limit;
+        while (remaining > 0) {
+            int length = stream.read(bytes, 0, (int) Math.min(bytes.length, remaining));
+            if (length < 0) return;
+            if (length == 0) {
+                // File streams normally never return zero for a nonempty buffer; ensure progress anyway.
+                int one = stream.read();
+                if (one < 0) return;
+                digest.update((byte) one);
+                remaining--;
+            } else {
+                digest.update(bytes, 0, length);
+                remaining -= length;
+            }
+        }
+        if (stream.read() != -1) {
+            throw new IOException("M3 polyglot engine exceeds its byte budget");
         }
     }
 }
