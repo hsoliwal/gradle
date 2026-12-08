@@ -84,13 +84,33 @@ def git(root, *args):
     return subprocess.check_output(['git', '-C', str(root), *args], text=True).strip()
 
 
-def verify_checkout(root, revision=None, blobs=None):
+def verify_tracked_source(root, revision=None, blobs=None, untracked='no'):
     actual = git(root, 'rev-parse', 'HEAD')
     require(revision is None or actual == revision, 'wrong source head: ' + str(root))
-    require(not git(root, 'status', '--porcelain', '--untracked-files=all'), 'dirty or untracked source: ' + str(root))
-    require(not git(root, 'clean', '-ndx'), 'ignored/generated files in sealed source: ' + str(root))
+    # Git status alone intentionally hides assume-unchanged and skip-worktree entries.
+    # Read NUL-delimited records so unusual tracked filenames cannot hide a flag.
+    entries = subprocess.check_output(['git', '-C', str(root), 'ls-files', '-v', '-z'])
+    for entry in entries.split(b'\0'):
+        if entry:
+            require(len(entry) > 2 and entry[1:2] == b' ' and not entry[:1].islower()
+                    and entry[:1] != b'S', 'hidden tracked source: ' + os.fsdecode(entry[2:]))
+    require(not git(root, 'status', '--porcelain', '--untracked-files=' + untracked),
+            'dirty or untracked source: ' + str(root))
     for name, expected in (blobs or {}).items():
         require(git(root, 'rev-parse', 'HEAD:' + name) == expected, 'source owner blob mismatch: ' + name)
+        # Git may normalize line endings or filters when comparing a working file.
+        # The compiler consumes raw bytes, not the normalized index representation.
+        path = root / name
+        require(path.is_file() and path.resolve() == root.resolve() / name,
+                'source owner is not a regular unaliased file: ' + name)
+        require(git(root, 'hash-object', '--no-filters', '--', name) == expected,
+                'source owner working bytes mismatch: ' + name)
+    return actual
+
+
+def verify_checkout(root, revision=None, blobs=None):
+    actual = verify_tracked_source(root, revision, blobs, untracked='all')
+    require(not git(root, 'clean', '-ndx'), 'ignored/generated files in sealed source: ' + str(root))
     return actual
 
 
@@ -236,9 +256,11 @@ tasks.named('m3NormalizeAnalyzerXml') {
         run('alias-refusal', [*g, ep, ap, '-Poriginal=alias/fixture.sarif', 'm3NormalizeAnalyzerXml'], refusal='symlinked input ancestor refused')
         assert_no_outputs(work, 'gradle.tsv', 'gradle.sha256')
         receipt['lanes']['maven370_input_alias_refusal'] = 'PASS'
-        require(git(maven, 'rev-parse', 'HEAD') == MAVEN and git(gradle, 'rev-parse', 'HEAD') == receipt['gradle'], 'source revision moved')
-        for root in (maven, gradle):
-            require(not git(root, 'status', '--porcelain', '--untracked-files=no'), 'tracked source mutated: ' + str(root))
+        # Native builds legitimately generate files. Recheck tracked source and raw
+        # pinned owner bytes without treating generated output as source drift.
+        verify_tracked_source(maven, MAVEN, MAVEN_BLOBS)
+        verify_tracked_source(gradle, receipt['gradle'], GRADLE_BLOBS)
+        receipt['lanes']['source_custody_after_build'] = 'PASS'
         receipt['status'] = 'PASS_BOUNDED_LANES'
     except Exception as exc:
         receipt['blocker'] = str(exc)
@@ -305,6 +327,67 @@ class Gates(unittest.TestCase):
                 (p/name).unlink()
             (p/'source').write_text('changed')
             with self.assertRaises(RuntimeError): verify_checkout(p, head)
+    def test_hidden_index_entries_refused_at_both_boundaries(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t)
+            git(root, 'init', '-q')
+            (root / 'owner.txt').write_bytes(b'original\n')
+            (root / 'other\nfile.txt').write_bytes(b'other\n')
+            git(root, 'add', '.')
+            git(root, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'fixture')
+            head = verify_checkout(root)
+            blobs = {'owner.txt': git(root, 'rev-parse', 'HEAD:owner.txt')}
+            for flag in ('assume-unchanged', 'skip-worktree'):
+                for name in ('owner.txt', 'other\nfile.txt'):
+                    with self.subTest(flag=flag, name=name):
+                        git(root, 'update-index', '--' + flag, '--', name)
+                        original = (root / name).read_bytes()
+                        (root / name).write_bytes(b'changed\n')
+                        self.assertFalse(git(root, 'status', '--porcelain', '--untracked-files=all'))
+                        for gate in (verify_checkout, verify_tracked_source):
+                            with self.assertRaisesRegex(RuntimeError, 'hidden tracked source'):
+                                gate(root, head, blobs)
+                        (root / name).write_bytes(original)
+                        git(root, 'update-index', '--no-' + flag, '--', name)
+            self.assertEqual(verify_checkout(root, head, blobs), head)
+
+    def test_raw_owner_bytes_and_postbuild_boundary(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t)
+            git(root, 'init', '-q')
+            git(root, 'config', 'core.autocrlf', 'false')
+            (root / '.gitattributes').write_text('owner.txt text eol=crlf\n')
+            (root / '.gitignore').write_text('generated/\n')
+            owner = root / 'owner.txt'
+            owner.write_bytes(b'original\n')
+            git(root, 'add', '.')
+            git(root, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'fixture')
+            head = git(root, 'rev-parse', 'HEAD')
+            blobs = {'owner.txt': git(root, 'rev-parse', 'HEAD:owner.txt')}
+            owner.unlink()
+            git(root, 'checkout', '--', 'owner.txt')
+            self.assertEqual(owner.read_bytes(), b'original\r\n')
+            self.assertFalse(git(root, 'status', '--porcelain', '--untracked-files=all'))
+            for gate in (verify_checkout, verify_tracked_source):
+                with self.assertRaisesRegex(RuntimeError, 'source owner working bytes mismatch'):
+                    gate(root, head, blobs)
+            # The positive fixture has an LF checkout policy, not a normalized CRLF working copy.
+            (root / '.gitattributes').write_text('owner.txt text eol=lf\n')
+            owner.write_bytes(b'original\n')
+            git(root, 'add', '.gitattributes', 'owner.txt')
+            git(root, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'LF fixture')
+            head = git(root, 'rev-parse', 'HEAD')
+            self.assertEqual(verify_checkout(root, head, blobs), head)
+            generated = root / 'generated'
+            generated.mkdir()
+            (generated / 'artifact.jar').write_bytes(b'build output')
+            with self.assertRaisesRegex(RuntimeError, 'ignored/generated'):
+                verify_checkout(root, head, blobs)
+            self.assertEqual(verify_tracked_source(root, head, blobs), head)
+            owner.write_bytes(b'changed\n')
+            with self.assertRaisesRegex(RuntimeError, 'dirty or untracked source'):
+                verify_tracked_source(root, head, blobs)
+
     def test_plan_cache_and_output_refusal(self):
         assert_plan_cache('Reusing configuration cache.\n')
         assert_plan_cache('Configuration cache entry reused.\n')
