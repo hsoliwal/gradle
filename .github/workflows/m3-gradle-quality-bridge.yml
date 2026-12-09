@@ -687,18 +687,26 @@ jobs:
       fail-fast: false
       matrix:
         java: ['17', '21']
-        producer: [post385, post386, post388]
+        producer: [post385, post386, post388, post390]
         include:
           - producer: post385
             maven_ref: 5376afaf89d9a5633c2b5bb6538802a8feba0959
+            engine_tree: 2c9135acf6e5d35f2a7d53c8bb9e06c14562cf36
             lsp_tree: c309bca82977b70865b0644febb99af25c8c2928
           - producer: post386
             maven_ref: de38dbf24050c3175b1f624d518be5770cc97f4b
+            engine_tree: 2c9135acf6e5d35f2a7d53c8bb9e06c14562cf36
             lsp_tree: 20c2be193ce46c43b8f1e35badd90f2f16e3bb49
           - producer: post388
             maven_ref: a62215d12acd820a292e187f020b6a8055952660
+            engine_tree: 2c9135acf6e5d35f2a7d53c8bb9e06c14562cf36
             lsp_tree: 167d8d676051a42a4664a70140119727a7ce8f0e
+          - producer: post390
+            maven_ref: 4a90108b83666363c5293c7a6c75424617c68b01
+            engine_tree: 5b566f9e77397b07f94cd274e34daa0098a9c2ca
+            lsp_tree: 0de27306e70fbd08abbcdfeec4f96d62f496f594
     env:
+      M3_ENGINE_TREE: ${{ matrix.engine_tree }}
       M3_MAVEN_REF: ${{ matrix.maven_ref }}
       M3_LSP_TREE: ${{ matrix.lsp_tree }}
       M3_PRODUCER: ${{ matrix.producer }}
@@ -721,7 +729,7 @@ jobs:
         run: |
           set -eu
           test "$(git -C m3-maven-post385 rev-parse HEAD)" = "$M3_MAVEN_REF"
-          test "$(git -C m3-maven-post385 rev-parse HEAD:tools/code-clustering)" = 2c9135acf6e5d35f2a7d53c8bb9e06c14562cf36
+          test "$(git -C m3-maven-post385 rev-parse HEAD:tools/code-clustering)" = "$M3_ENGINE_TREE"
           test "$(git -C m3-maven-post385 rev-parse HEAD:tools/code-clustering-lsp)" = "$M3_LSP_TREE"
           test "$(git -C m3-gradle-post385 rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3CodeClusteringCommands.java)" = c352c1d0d86a7c8b849d077b3da8b50da358f924
           test "$(git -C m3-gradle-post385 rev-parse HEAD:m3/quality-bridge/src/main/java/io/synexia/gradle/quality/M3CodeClusteringTask.java)" = 26a0917d35c4c2eb3089f672ecd201c585e989e5
@@ -742,15 +750,22 @@ jobs:
           for marker in 'lsp initialization cleanup: all checks passed' 'PASS failed initialization child terminated before return' 'PASS interruption caller interrupt restored'; do
             grep -F "$marker" "$RUNNER_TEMP/m3-post385-build/lsp.log"
           done
-          if [ "$M3_PRODUCER" = post386 ] || [ "$M3_PRODUCER" = post388 ]; then
+          if [ "$M3_PRODUCER" != post385 ]; then
             grep -F 'PASS interrupt remote pending request cancelled' "$RUNNER_TEMP/m3-post385-build/lsp.log"
             grep -F 'lsp request cancellation: all checks passed' "$RUNNER_TEMP/m3-post385-build/lsp.log"
           fi
-          if [ "$M3_PRODUCER" = post388 ]; then
-            test "$(grep -c 'PASS LSP range:' "$RUNNER_TEMP/m3-post385-build/lsp.log")" = 16
+          if [ "$M3_PRODUCER" = post388 ] || [ "$M3_PRODUCER" = post390 ]; then
+            test "$(grep -Ec 'PASS LSP range: (LF|CRLF) ' "$RUNNER_TEMP/m3-post385-build/lsp.log")" = 16
             grep -F 'PASS LSP range: CRLF second line max-int end cannot overflow' "$RUNNER_TEMP/m3-post385-build/lsp.log"
             grep -F 'symbol mapping: all checks passed' "$RUNNER_TEMP/m3-post385-build/lsp.log"
           fi
+          if [ "$M3_PRODUCER" = post390 ]; then
+            test "$(grep -c 'PASS logical EOL ' "$RUNNER_TEMP/m3-post385-build/engine.log")" = 19
+            test "$(grep -Ec 'PASS (LSP range: logical |LSP logical )' "$RUNNER_TEMP/m3-post385-build/lsp.log")" = 14
+            grep -F 'PASS logical EOL CR C functions and comments' "$RUNNER_TEMP/m3-post385-build/engine.log"
+            grep -F 'PASS LSP logical mixed CR CRLF LF ranges and lines' "$RUNNER_TEMP/m3-post385-build/lsp.log"
+          fi
+          printf '%s\n' "$M3_ENGINE_TREE" > "$RUNNER_TEMP/m3-post385-build/engine-tree.log"
           printf '%s\n' "$M3_MAVEN_REF" > "$RUNNER_TEMP/m3-post385-build/maven-ref.log"
           printf '%s\n' "$M3_LSP_TREE" > "$RUNNER_TEMP/m3-post385-build/lsp-tree.log"
           mvn -B -ntp -Dmaven.repo.local="$RUNNER_TEMP/m3-post385-m2" -f m3-maven-post385/tools/code-clustering-lsp/pom.xml dependency:build-classpath -DincludeScope=runtime -DexcludeArtifactIds=maven-code-clustering-plugin -Dmdep.outputFile="$RUNNER_TEMP/m3-post385-build/providers.classpath"
