@@ -109,7 +109,7 @@ require_once "  m3-post385-lsp-crossfork:"
 require_once "maven_ref: 5376afaf89d9a5633c2b5bb6538802a8feba0959"
 require_once "maven_ref: de38dbf24050c3175b1f624d518be5770cc97f4b"
 require_once "lsp_tree: 20c2be193ce46c43b8f1e35badd90f2f16e3bb49"
-require_once "producer: [post385, post386, post388, post390]"
+require_once "producer: [post385, post386, post388, post390, post392]"
 require_once "maven_ref: a62215d12acd820a292e187f020b6a8055952660"
 require_once "lsp_tree: 167d8d676051a42a4664a70140119727a7ce8f0e"
 require_once 'PASS LSP range: CRLF second line max-int end cannot overflow'
@@ -121,11 +121,18 @@ require_once "PASS: post385 original clustering TestKit cases executed without s
 
 # The original lexical and LSP owners advance as one source-pinned pair.
 require_once "maven_ref: 4a90108b83666363c5293c7a6c75424617c68b01"
-require_once "engine_tree: 5b566f9e77397b07f94cd274e34daa0098a9c2ca"
+require_count 2 "engine_tree: 5b566f9e77397b07f94cd274e34daa0098a9c2ca"
 require_once "lsp_tree: 0de27306e70fbd08abbcdfeec4f96d62f496f594"
 require_count 3 "engine_tree: 2c9135acf6e5d35f2a7d53c8bb9e06c14562cf36"
 require_once "PASS logical EOL CR C functions and comments"
 require_once "PASS LSP logical mixed CR CRLF LF ranges and lines"
+
+# Original caller cancellation is conserved through the receiving frontend.
+require_once "maven_ref: 46bf7d3ed899908ba3e92d5430c61cc9a8a16aa5"
+require_once "lsp_tree: eb41a0e04542dc8a7299927da7b5ca3e4211f2d9"
+require_once "PASS frontend interrupt original cancellation propagated"
+require_once "PASS frontend pre-interrupt no server or fallback"
+require_once "PASS frontend timeout ordinary fallback atoms conserved"
 
 # Keep the shared original artifact verifier bound and current receiver identity.
 require_once "Verify bounded engine and SPI artifact streaming digest"

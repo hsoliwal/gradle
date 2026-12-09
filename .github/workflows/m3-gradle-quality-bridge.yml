@@ -687,7 +687,7 @@ jobs:
       fail-fast: false
       matrix:
         java: ['17', '21']
-        producer: [post385, post386, post388, post390]
+        producer: [post385, post386, post388, post390, post392]
         include:
           - producer: post385
             maven_ref: 5376afaf89d9a5633c2b5bb6538802a8feba0959
@@ -705,6 +705,10 @@ jobs:
             maven_ref: 4a90108b83666363c5293c7a6c75424617c68b01
             engine_tree: 5b566f9e77397b07f94cd274e34daa0098a9c2ca
             lsp_tree: 0de27306e70fbd08abbcdfeec4f96d62f496f594
+          - producer: post392
+            maven_ref: 46bf7d3ed899908ba3e92d5430c61cc9a8a16aa5
+            engine_tree: 5b566f9e77397b07f94cd274e34daa0098a9c2ca
+            lsp_tree: eb41a0e04542dc8a7299927da7b5ca3e4211f2d9
     env:
       M3_ENGINE_TREE: ${{ matrix.engine_tree }}
       M3_MAVEN_REF: ${{ matrix.maven_ref }}
@@ -754,16 +758,22 @@ jobs:
             grep -F 'PASS interrupt remote pending request cancelled' "$RUNNER_TEMP/m3-post385-build/lsp.log"
             grep -F 'lsp request cancellation: all checks passed' "$RUNNER_TEMP/m3-post385-build/lsp.log"
           fi
-          if [ "$M3_PRODUCER" = post388 ] || [ "$M3_PRODUCER" = post390 ]; then
+          if [ "$M3_PRODUCER" = post388 ] || [ "$M3_PRODUCER" = post390 ] || [ "$M3_PRODUCER" = post392 ]; then
             test "$(grep -Ec 'PASS LSP range: (LF|CRLF) ' "$RUNNER_TEMP/m3-post385-build/lsp.log")" = 16
             grep -F 'PASS LSP range: CRLF second line max-int end cannot overflow' "$RUNNER_TEMP/m3-post385-build/lsp.log"
             grep -F 'symbol mapping: all checks passed' "$RUNNER_TEMP/m3-post385-build/lsp.log"
           fi
-          if [ "$M3_PRODUCER" = post390 ]; then
+          if [ "$M3_PRODUCER" = post390 ] || [ "$M3_PRODUCER" = post392 ]; then
             test "$(grep -c 'PASS logical EOL ' "$RUNNER_TEMP/m3-post385-build/engine.log")" = 19
             test "$(grep -Ec 'PASS (LSP range: logical |LSP logical )' "$RUNNER_TEMP/m3-post385-build/lsp.log")" = 14
             grep -F 'PASS logical EOL CR C functions and comments' "$RUNNER_TEMP/m3-post385-build/engine.log"
             grep -F 'PASS LSP logical mixed CR CRLF LF ranges and lines' "$RUNNER_TEMP/m3-post385-build/lsp.log"
+          fi
+          if [ "$M3_PRODUCER" = post392 ]; then
+            test "$(grep -c 'PASS frontend ' "$RUNNER_TEMP/m3-post385-build/lsp.log")" = 13
+            grep -F 'PASS frontend interrupt original cancellation propagated' "$RUNNER_TEMP/m3-post385-build/lsp.log"
+            grep -F 'PASS frontend pre-interrupt no server or fallback' "$RUNNER_TEMP/m3-post385-build/lsp.log"
+            grep -F 'PASS frontend timeout ordinary fallback atoms conserved' "$RUNNER_TEMP/m3-post385-build/lsp.log"
           fi
           printf '%s\n' "$M3_ENGINE_TREE" > "$RUNNER_TEMP/m3-post385-build/engine-tree.log"
           printf '%s\n' "$M3_MAVEN_REF" > "$RUNNER_TEMP/m3-post385-build/maven-ref.log"
