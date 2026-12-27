@@ -39,6 +39,18 @@ owner's private Synexia workspace. This repository's own rules, licences and his
 never rebase or force-push the default branch; licensing is the owner's call. Policy record only:
 not evidence that any code here has been processed or verified.
 
+## Fix bugs from the log (owner, 2026-12-25)
+<!-- MOP-LOG-FIRST-FIX-2026-12-25-1 -->
+Bugs are fixed with the same drill-down logging that scaffolds new code. Reproduce the failure
+(red) on the pinned revision in a scratch copy. Add test-only debug probes, log lines at the failing
+unit's boundaries: entry, exit, each branch, each input and output, each dependency call. Rerun
+only the failing case and summarize its log cheapest first. Fix at the first divergence, the first
+logged line that breaks the contract: in the owning recipe or unit, entering the source only
+through a recipe, with a test that fails before the fix and passes after. Keep the log and its
+summary as evidence; remove the debug-only lines before review. A log line never changes behavior.
+Unresolved stubs HOLD, never fake success. Full rule: owner invariant SYNEXIA-LDD-1,
+sections 11 and 12, kept with the invariants above.
+
 # Agent Instructions
 
 ## Priority 0 — universal additive superset, full-history merge and last-checked rule (2026-11-18)
@@ -114,6 +126,28 @@ LDD is mandatory for new development, repair, atomization and patternization, in
 
 This invariant governs implementation and documentation; it does not supersede stricter safety, privacy, licensing, repository-specific constraints or required approval gates.
 <!-- END SYNEXIA-LDD-INVARIANT-1 -->
+
+<!-- SYNEXIA-LDD-1:begin -->
+## Account-wide engineering invariant — LDD (Log-Driven Scaffolding Development)
+Canonical policy: https://github.com/hsoliwal/com.synexia/blob/develop/docs/M3-SCALE/invariants/SYNEXIA-LDD-1.md
+Event contract: https://github.com/hsoliwal/com.synexia/blob/develop/docs/M3-SCALE/invariants/SYNEXIA-LDD-EVENT-1.schema.json
+Executable orchestrator: `synexia-ldd` in the canonical Synexia Maven reactor.
+
+This invariant applies to every repository, project, agent, source tree, build, test, documentation set, example, diagram and research artifact owned or maintained in this account. Treat chat, prompt, issue, TODO, FAQ and document requests as typed, source-linked intent. Pin the source revision, allowed scope, contract and acceptance gates before changing anything.
+
+Drill down ACCOUNT → REPOSITORY → PROJECT → MODULE → PACKAGE → FILE → CLASS → METHOD → BEHAVIORAL ATOM. Imports are file-level dependency nodes; callers/callees, dependencies, implementations, tests and documentation are cross-cutting graph edges. Apply the same drill-down to documentation and requirements. Inventory existing implementations and seal contracts before scaffolding. Stub only missing behavior; delegate to an authorized reference when appropriate, otherwise fail explicitly as UNIMPLEMENTED. Never replace working behavior with fake-success stubs.
+
+At every drill-down and drill-up boundary, capture bounded, redacted, source-bound JSONL events: run/scope/parent/atom IDs, sequence, event kind, revision and content hashes, contract ID, caller/callee/dependency/doc/test edges, input/output digests, observed effects and exceptions, tool/recipe, gate disposition, evidence refs, coverage and unresolved TODOs. Do not log secrets, credentials, tokens or unredacted personal data. Logs describe exercised observations; they do not prove unobserved behavior. Hashes, summaries and model outputs are candidates, not equivalence proofs.
+
+Use existing M3/MOP/OpenRewrite recipes, FLLDCIM/BLLSE, CPULLM CPU/local tools, M3 text/Unix pipeline, regex/AST/compiler attribution, indexes and Luhn/Sumy summarizers first. Send only the smallest typed residue to a model. Atomize and patternize one source-bound scope per pass, preserve API/ABI and observable behavior, keep one writer, and improve reusable owning recipes. Drill back up atom → file → package → module → project → repository; reopen reverse caller/callee/dependency/test/document closure.
+
+Only current, executed, source-bound diff/lint/compile/test/contract/integration/runtime/fixed-point evidence can PASS. FAIL, HOLD, NOT_RUN and NOT_COVERED remain distinct. Diagnostic instrumentation is candidate/test-only and must not ship in product postimages without separate approval and verification. Emit a checkpoint and next bounded TODO after each pass. This rule is additive: stricter local contracts, license/provenance, security, branch protection and workspace lease rules remain controlling. Policy installation is not implementation or execution proof.
+<!-- SYNEXIA-LDD-1:end -->
+
+<!-- M3-DCD-LDD-1:2026-12-26 -->
+## M3-DCD-LDD-1: donor-first, debug-log-driven scaffolding — all modules
+For any bug, doc, enhancement, proposal, test or refactor, compare pinned qualified implementations, forks, recipes, licenses and contracts before inventing. Prefer reuse > composition > bridge > adaptation > fork > typed residue implementation. M3/MOP, FAQDD, SYNEXIA-LDD, knowledge compiler, deterministic CPU-first parsing/dedup and Luhn/Sumy; bounded untrusted CpuLLM only for unresolved typed gaps. Drill project>module>package>class>method>imports/caller/callee; scaffold typed WHAT/HOW/WHY/IN/OUT/EFFECTS/COST/EXAMPLES stubs, safe structured correlation-bound debug statements and trace comparison to find first divergence. Redact secrets, avoid production log bloat; logs are evidence not semantic authority. Preserve behavior, upstream licensing and stricter nested rules. Bottom-up independent diff/lint/compile/test/runtime/privacy/license gates; NOT_RUN!=PASS. Maven-first, OpenAPI-first only for established HTTP. Improve recipes themselves, commit permitted source/fixtures/redacted evidence to GitHub and mirror to Drive; no archives or unverified claims.
+<!-- /M3-DCD-LDD-1:2026-12-26 -->
 
 <!-- SYNEXIA-LDD-2026-12-24:BEGIN -->
 ## Mandatory LDD — Log-Driven Scaffolding Development
