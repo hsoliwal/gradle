@@ -20,11 +20,11 @@ import org.gradle.api.credentials.Credentials
 import org.gradle.api.credentials.PasswordCredentials
 import org.gradle.integtests.fixtures.executer.GradleContextualExecuter
 import org.gradle.integtests.fixtures.publish.maven.AbstractMavenPublishIntegTest
+import org.gradle.test.fixtures.lifecycle.Rule
 import org.gradle.test.fixtures.server.http.AuthScheme
 import org.gradle.test.fixtures.server.http.HttpServer
 import org.gradle.test.fixtures.server.http.MavenHttpModule
 import org.gradle.test.fixtures.server.http.MavenHttpRepository
-import org.junit.Rule
 import spock.lang.Issue
 
 class MavenPublishHttpIntegTest extends AbstractMavenPublishIntegTest {
@@ -184,6 +184,22 @@ class MavenPublishHttpIntegTest extends AbstractMavenPublishIntegTest {
 
         where:
         authScheme << [AuthScheme.BASIC, AuthScheme.DIGEST, AuthScheme.NTLM]
+    }
+
+    def "does not show credentials embedded in the repository URL when publishing fails"() {
+        given:
+        def uri = mavenRemoteRepo.uri
+        buildFile << publicationBuildWithoutCredentials(version, group, new URI(uri.scheme, "someuser:s3cret", uri.host, uri.port, uri.path, null, null))
+        module.artifact.expectPut(401)
+
+        when:
+        fails 'publish', '--info', '--stacktrace'
+
+        then:
+        failure.assertHasCause("Failed to publish publication 'maven' to repository 'maven'")
+        failure.assertHasCause("Could not PUT '${new URI(uri.scheme, "***", uri.host, uri.port, module.artifact.uri.path, null, null)}'.")
+        failure.assertNotOutput("s3cret")
+        failure.assertNotOutput("someuser")
     }
 
     @Issue("GRADLE-3312")

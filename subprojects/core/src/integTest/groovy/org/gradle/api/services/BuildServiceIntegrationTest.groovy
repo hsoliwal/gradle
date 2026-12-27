@@ -45,7 +45,6 @@ import org.gradle.build.event.BuildEventsListenerRegistry
 import org.gradle.integtests.fixtures.AbstractIntegrationSpec
 import org.gradle.integtests.fixtures.executer.GradleContextualExecuter
 import org.gradle.integtests.fixtures.modes.ToBeFixedForConfigurationCache
-import org.gradle.integtests.fixtures.modes.ToBeFixedForIsolatedProjects
 import org.gradle.internal.reflect.Instantiator
 import org.gradle.process.ExecOperations
 import org.gradle.test.fixtures.dsl.GradleDsl
@@ -1109,12 +1108,14 @@ Hello, subproject1
         failureHasCause(~/.*Cannot set the value of task ':subproject[12]:hello' property 'myServiceReference' of type MyService loaded with .* using a provider of type MyService loaded with .*\nThis can be caused by a plugin being applied to two sibling projects and then using a shared build service. To fix this, use `@ServiceReference` or add the problematic plugin with `apply false` to the root build script./)
     }
 
-    @ToBeFixedForIsolatedProjects(because = "subprojects")
     def "plugin applied to multiple projects can register a shared service"() {
         createDirs("a", "b", "c")
-        settingsFile << "include 'a', 'b', 'c'"
-        serviceImplementation()
-        buildFile << """
+        // The plugin is declared in the settings script, so that each project applies the same plugin class
+        settingsFile """
+            include 'a', 'b', 'c'
+
+            ${countingServiceClasses()}
+
             class CounterPlugin implements Plugin<Project> {
                 void apply(Project project) {
                     def provider = project.gradle.sharedServices.registerIfAbsent("counter", CountingService) {
@@ -1127,8 +1128,11 @@ Hello, subproject1
                     }
                 }
             }
-            subprojects {
-                apply plugin: CounterPlugin
+
+            gradle.lifecycle.beforeProject { project ->
+                if (project.path != ":") {
+                    project.pluginManager.apply(CounterPlugin)
+                }
             }
         """
 
@@ -1700,6 +1704,108 @@ Hello, subproject1
     }
 
     @Issue("https://github.com/gradle/gradle/issues/34667")
+    def "can use file system location Property with #valueType value as service parameter"() {
+        buildFile """
+            abstract class PrintService implements BuildService<PrintService.Params> {
+                interface Params extends BuildServiceParameters {
+                    Property<FileSystemLocation> getLocation()
+                }
+
+                void printValue() {
+                    println("location = " + parameters.location.get().asFile)
+                }
+            }
+
+            tasks.register("print") {
+                def serviceProvider = gradle.sharedServices.registerIfAbsent("printService", PrintService) {
+                    parameters.location = $value
+                }
+                usesService(serviceProvider)
+
+                doLast {
+                    serviceProvider.get().printValue()
+                }
+            }
+        """
+
+        when:
+        succeeds("print")
+
+        then:
+        outputContains(File.separator + "foo")
+
+        where:
+        valueType     | value
+        "Directory"   | "layout.projectDirectory.dir('foo')"
+        "RegularFile" | "layout.projectDirectory.file('foo')"
+    }
+
+    @Issue("https://github.com/gradle/gradle/issues/33966")
+    def "can pass collection properties of service parameters to a value source"() {
+        buildFile """
+            interface Spec {
+                Property<String> getContent()
+                ListProperty<String> getContentList()
+                SetProperty<String> getContentSet()
+                MapProperty<String, String> getContentMap()
+            }
+
+            abstract class SpecValueSource implements ValueSource<String, SpecValueSource.Params> {
+                interface Params extends ValueSourceParameters, Spec {
+                }
+
+                String obtain() {
+                    return "\${parameters.content.get()} \${parameters.contentList.get()} \${parameters.contentSet.get()} \${parameters.contentMap.get()}"
+                }
+            }
+
+            abstract class SpecService implements BuildService<SpecService.Params> {
+                interface Params extends BuildServiceParameters {
+                    Property<Spec> getSpec()
+                }
+
+                @Inject
+                abstract ProviderFactory getProviders()
+
+                Provider<String> getDescription() {
+                    return parameters.spec.flatMap { spec ->
+                        providers.of(SpecValueSource) { valueSourceSpec ->
+                            valueSourceSpec.parameters.content.set(spec.content)
+                            valueSourceSpec.parameters.contentList.set(spec.contentList)
+                            valueSourceSpec.parameters.contentSet.set(spec.contentSet)
+                            valueSourceSpec.parameters.contentMap.set(spec.contentMap)
+                        }
+                    }
+                }
+            }
+
+            def spec = objects.newInstance(Spec)
+            spec.content = "c"
+            spec.contentList.addAll("a", "b")
+            spec.contentSet.add("x")
+            spec.contentMap.put("k", "v")
+
+            def serviceProvider = gradle.sharedServices.registerIfAbsent("specService", SpecService) {
+                parameters.spec = spec
+            }
+
+            tasks.register("print") {
+                usesService(serviceProvider)
+                def description = serviceProvider.flatMap { it.description }
+                doLast {
+                    println("description = " + description.get())
+                }
+            }
+        """
+
+        when:
+        succeeds("print")
+
+        then:
+        outputContains("description = c [a, b] [x] [k:v]")
+    }
+
+    @Issue("https://github.com/gradle/gradle/issues/34667")
     def "can use Property with #valueType value in a managed object as service parameter"() {
         buildFile """
             interface MyManagedObject {
@@ -1971,7 +2077,11 @@ Hello, subproject1
     }
 
     def serviceImplementation() {
-        buildFile """
+        buildFile countingServiceClasses()
+    }
+
+    static String countingServiceClasses() {
+        """
             interface CountingParams extends BuildServiceParameters {
                 Property<Integer> getInitial()
             }

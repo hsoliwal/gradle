@@ -46,8 +46,6 @@ public class BuildOperationProblem implements Problem {
     @Override
     public ProblemSeverity getSeverity() {
         switch (problem.getDefinition().getSeverity()) {
-            case ADVICE:
-                return ProblemSeverity.ADVICE;
             case WARNING:
                 return ProblemSeverity.WARNING;
             case ERROR:
@@ -136,7 +134,7 @@ public class BuildOperationProblem implements Problem {
 
         @Override
         public String getDisplayName() {
-            return DefaultProblemId.displayNameOf(definition.getId());
+            return ProblemIdInternal.displayNameOf(definition.getId());
         }
 
         @Override

@@ -28,9 +28,10 @@ import org.gradle.internal.component.resolution.failure.interfaces.ResolutionFai
 import org.gradle.internal.component.resolution.failure.type.AmbiguousArtifactTransformsFailure
 import org.gradle.internal.component.resolution.failure.type.AmbiguousArtifactsFailure
 import org.gradle.internal.component.resolution.failure.type.AmbiguousVariantsFailure
+import org.gradle.internal.component.resolution.failure.type.ChangingVersionsDisallowedFailure
 import org.gradle.internal.component.resolution.failure.type.ConfigurationDoesNotExistFailure
 import org.gradle.internal.component.resolution.failure.type.ConfigurationNotCompatibleFailure
-import org.gradle.internal.component.resolution.failure.type.IncompatibleMultipleNodesValidationFailure
+import org.gradle.internal.component.resolution.failure.type.DynamicVersionsDisallowedFailure
 import org.gradle.internal.component.resolution.failure.type.ModuleRejectedFailure
 import org.gradle.internal.component.resolution.failure.type.NoCompatibleArtifactFailure
 import org.gradle.internal.component.resolution.failure.type.NoCompatibleVariantsFailure
@@ -358,36 +359,74 @@ class ResolutionFailureHandlerIntegrationTest extends AbstractIntegrationSpec {
     // endregion Variant Selection failure
 
     // region Graph Validation failures
-    // endregion Graph Validation failures
-
-    // region Artifact Selection failures
-    def "demonstrate incompatible artifact variants exception"() {
-        incompatibleArtifactVariants.prepare()
+    def "demonstrate dynamic versions disallowed failure"() {
+        dynamicVersionsDisallowed.prepare()
 
         expect:
-        assertResolutionFailsAsExpected(incompatibleArtifactVariants)
+        assertResolutionFailsAsExpected(dynamicVersionsDisallowed)
 
         and: "Has error output"
-        assertFailureDescriptionCorrect()
-        failure.assertHasCause("Could not resolve all dependencies for configuration ':resolveMe'.")
-        failure.assertHasCause("Could not resolve root project 'example'.")
-        assertFullMessageCorrect("""     Required by:
+        failure.assertHasCause("Could not resolve all files for configuration ':resolveMe'.")
+        failure.assertHasCause("Could not resolve org:test:1.+.")
+        assertFullMessageCorrect("""   > Could not resolve org:test:1.+.
+     Required by:
          root project 'example'
-      > Multiple incompatible variants of root project 'example' were selected:
-           - Variant blueElementsCapability1 has attributes {color=blue}
-           - Variant greenElementsCapability2 has attributes {color=green}""")
+      > The resolution strategy disallows dynamic versions, but org:test:1.1 was selected using dynamic versions:
+           - org:test:1.+""")
 
         and: "Helpful resolutions are provided"
-        assertSuggestsReviewingAlgorithm()
-        assertSuggestsViewingDocs("Incompatible variant errors are explained in more detail at https://docs.gradle.org/${GradleVersion.current().version}/userguide/variant_aware_resolution.html#sec:abm-algorithm.")
+        failure.assertHasResolution("Replace the dynamic versions with a static version, such as the currently selected version: 'org:test:1.1'.")
+        assertSuggestsViewingDocs("Dynamic versions are explained in more detail at https://docs.gradle.org/${GradleVersion.current().version}/userguide/dependency_versions.html#sec:declaring-dependency-with-dynamic-version.")
 
         and: "Problems are reported"
         verifyAll(receivedProblem(0)) {
-            fqid == 'Dependencies:Graph Resolution:Incompatible nodes of a single component were selected'
-            additionalData.asMap == [requestTarget: "root project 'example'"]
+            fqid == 'Dependencies:Graph Resolution:Resolution strategy disallows dynamic versions'
+            additionalData.asMap == [requestTarget: "org:test:1.1"]
+        }
+        if (GradleContextualExecuter.configCache) {
+            verifyAll(receivedProblem(1)) {
+                fqid == "Gradle:Configuration Cache:Error writing value"
+                contextualLabel == 'Error writing value of type \'org.gradle.api.internal.file.collections.DefaultConfigurableFileCollection\''
+                additionalData.asMap == ['trace': 'task `:forceResolution` of type `Build_gradle$ForceResolution`']
+            }
         }
     }
 
+    def "demonstrate changing versions disallowed failure"() {
+        changingVersionsDisallowed.prepare()
+
+        expect:
+        assertResolutionFailsAsExpected(changingVersionsDisallowed)
+
+        and: "Has error output"
+        failure.assertHasCause("Could not resolve all files for configuration ':resolveMe'.")
+        failure.assertHasCause("Could not resolve org:test:1.0.")
+        assertFullMessageCorrect("""   > Could not resolve org:test:1.0.
+     Required by:
+         root project 'example'
+      > The resolution strategy disallows changing versions, but org:test:1.0 was requested as changing.""")
+
+        and: "Helpful resolutions are provided"
+        failure.assertHasResolution("If org:test:1.0 does not change, remove 'changing = true' from the dependency declaration.")
+        failure.assertHasResolution("If changing versions are expected, remove failOnChangingVersions() or failOnNonReproducibleResolution() from the resolution strategy.")
+        assertSuggestsViewingDocs("Changing versions are explained in more detail at https://docs.gradle.org/${GradleVersion.current().version}/userguide/dependency_versions.html#sec:declaring-dependency-with-changing-version.")
+
+        and: "Problems are reported"
+        verifyAll(receivedProblem(0)) {
+            fqid == 'Dependencies:Graph Resolution:Resolution strategy disallows changing versions'
+            additionalData.asMap == [requestTarget: "org:test:1.0"]
+        }
+        if (GradleContextualExecuter.configCache) {
+            verifyAll(receivedProblem(1)) {
+                fqid == "Gradle:Configuration Cache:Error writing value"
+                contextualLabel == 'Error writing value of type \'org.gradle.api.internal.file.collections.DefaultConfigurableFileCollection\''
+                additionalData.asMap == ['trace': 'task `:forceResolution` of type `Build_gradle$ForceResolution`']
+            }
+        }
+    }
+    // endregion Graph Validation failures
+
+    // region Artifact Selection failures
     def "demonstrate no matching artifact variants exception"() {
         noMatchingArtifactVariants.prepare()
 
@@ -679,7 +718,8 @@ class ResolutionFailureHandlerIntegrationTest extends AbstractIntegrationSpec {
 
     private final Demonstration multipleSelectedVariantsWithSameCapabilities = new Demonstration("Multiple selected variants with the same capabilities", VariantSelectionByAttributesException.class, ConfigurationNotCompatibleFailure.class, this.&setupMultipleConfigurationsWithSameCapabilities)
 
-    private final Demonstration incompatibleArtifactVariants = new Demonstration("Incompatible graph variants", GraphValidationException.class, IncompatibleMultipleNodesValidationFailure.class, this.&setupIncompatibleMultipleNodesValidationFailureForProject)
+    private final Demonstration dynamicVersionsDisallowed = new Demonstration("Dynamic versions disallowed", GraphValidationException.class, DynamicVersionsDisallowedFailure.class, this.&setupDynamicVersionsDisallowed)
+    private final Demonstration changingVersionsDisallowed = new Demonstration("Changing versions disallowed", GraphValidationException.class, ChangingVersionsDisallowedFailure.class, this.&setupChangingVersionsDisallowed)
 
     private final List<Demonstration> demonstrations = [
         ambiguousGraphVariantForProjectWithSingleDisambiguatingAttribute,
@@ -696,7 +736,8 @@ class ResolutionFailureHandlerIntegrationTest extends AbstractIntegrationSpec {
         ambiguousArtifactTransforms,
         ambiguousArtifactVariants,
 
-        incompatibleArtifactVariants,
+        dynamicVersionsDisallowed,
+        changingVersionsDisallowed,
         multipleSelectedVariantsWithSameCapabilities
     ]
     // endregion error showcase
@@ -933,6 +974,59 @@ class ResolutionFailureHandlerIntegrationTest extends AbstractIntegrationSpec {
         """
     }
 
+    private void setupDynamicVersionsDisallowed() {
+        mavenRepo.module("org", "test", "1.0").publish()
+        mavenRepo.module("org", "test", "1.1").publish()
+
+        buildKotlinFile << """
+            repositories {
+                maven { url = uri("${mavenRepo.uri}") }
+            }
+
+            configurations {
+                dependencyScope("deps")
+
+                resolvable("resolveMe") {
+                    extendsFrom(configurations.getByName("deps"))
+                    resolutionStrategy.failOnDynamicVersions()
+                }
+            }
+
+            dependencies {
+                add("deps", "org:test:1.+")
+            }
+
+            ${forceConsumerResolution()}
+        """
+    }
+
+    private void setupChangingVersionsDisallowed() {
+        mavenRepo.module("org", "test", "1.0").publish()
+
+        buildKotlinFile << """
+            repositories {
+                maven { url = uri("${mavenRepo.uri}") }
+            }
+
+            configurations {
+                dependencyScope("deps")
+
+                resolvable("resolveMe") {
+                    extendsFrom(configurations.getByName("deps"))
+                    resolutionStrategy.failOnChangingVersions()
+                }
+            }
+
+            dependencies {
+                add("deps", "org:test:1.0") {
+                    isChanging = true
+                }
+            }
+
+            ${forceConsumerResolution()}
+        """
+    }
+
     private void setupAmbiguousGraphVariantFailureForProjectWithSingleDisambiguatingAttribute() {
         buildKotlinFile << """
             val color = Attribute.of("color", String::class.java)
@@ -1136,75 +1230,6 @@ class ResolutionFailureHandlerIntegrationTest extends AbstractIntegrationSpec {
 
             dependencies {
                 add("defaultDependencies", project(":", "mismatch"))
-            }
-
-            ${forceConsumerResolution()}
-        """
-    }
-
-    private void setupIncompatibleMultipleNodesValidationFailureForProject() {
-        buildKotlinFile << """
-            group = "org.example"
-            version = "1.0"
-
-            val color = Attribute.of("color", String::class.java)
-
-            // TODO: Can't use dependencyScope here yet, as it doesn't support capabilities
-            val incompatible = configurations.create("incompatible") {
-                isCanBeDeclared = true
-                isCanBeConsumed = false
-                isCanBeResolved = false
-            }
-
-            configurations {
-                consumable("blueElementsCapability1") {
-                    attributes.attribute(color, "blue")
-                    outgoing {
-                        capability("org.example:cap1:1.0")
-                    }
-                }
-                consumable("blueElementsCapability2") {
-                    attributes.attribute(color, "blue")
-                    outgoing {
-                        capability("org.example:cap2:1.0")
-                    }
-                }
-
-                consumable("greenElementsCapability1") {
-                    attributes.attribute(color, "green")
-                    outgoing {
-                        capability("org.example:cap1:1.0")
-                    }
-                }
-                consumable("greenElementsCapability2") {
-                    attributes.attribute(color, "green")
-                    outgoing {
-                        capability("org.example:cap2:1.0")
-                    }
-                }
-
-                resolvable("resolveMe") {
-                    extendsFrom(incompatible)
-                }
-            }
-
-            dependencies {
-                add("incompatible", project(":")) {
-                    attributes {
-                        attribute(color, "blue")
-                    }
-                    capabilities {
-                        requireCapability("org.example:cap1:1.0")
-                    }
-                }
-                add("incompatible", project(":")) {
-                    attributes {
-                        attribute(color, "green")
-                    }
-                    capabilities {
-                        requireCapability("org.example:cap2:1.0")
-                    }
-                }
             }
 
             ${forceConsumerResolution()}

@@ -63,7 +63,7 @@ public class ArrayOfPrimitiveValueSnapshot implements ValueSnapshot, Isolatable<
     }
 
     @Override
-    public boolean equals(Object obj) {
+    public boolean equals(@Nullable Object obj) {
         if (obj == this) {
             return true;
         }
@@ -82,6 +82,8 @@ public class ArrayOfPrimitiveValueSnapshot implements ValueSnapshot, Isolatable<
 
     @Override
     public void appendToHasher(Hasher hasher) {
+        ValueSnapshotType.ARRAY_OF_PRIMITIVE.appendTo(hasher);
+        hasher.putInt(primitiveType.ordinal());
         primitiveType.appendTo(hasher, array);
     }
 

@@ -50,10 +50,10 @@ class GradleReleaseNotesPluginTest extends Specification {
         """.stripIndent())
 
         // `repoRoot()` walks up the tree looking for `version.txt`; `released-versions.json` is the
-        // source for the `gradleVersion8` Asciidoctor attribute. Provide both so the documentation
+        // source for the `gradleVersion8` and `gradleVersion9` Asciidoctor attributes. Provide both so the documentation
         // plugin applies cleanly in this minimal TestKit project.
         write("version.txt", BASE_VERSION)
-        write("released-versions.json", '{"finalReleases":[{"version":"8.99.99","buildTime":"20260101000000+0000"}]}')
+        write("released-versions.json", '{"finalReleases":[{"version":"9.99.99","buildTime":"20260102000000+0000"},{"version":"8.99.99","buildTime":"20260101000000+0000"}]}')
         write("src/docs/javaPackageList/8/package-list", "java.lang\n")
 
         write("build.gradle", """
@@ -113,6 +113,26 @@ class GradleReleaseNotesPluginTest extends Specification {
         'final release'     | ['-PfinalRelease=true']
         'release candidate' | ['-PrcNumber=1']
         'milestone'         | ['-PmilestoneNumber=1']
+    }
+
+    def "registers the #language language before highlight.js highlights the code blocks"() {
+        given:
+        write("src/docs/release/notes.md", "## Release notes\n\n```${language}\n${code}\n```\n")
+
+        when:
+        run(['releaseNotes']).build()
+
+        then:
+        def html = releaseNotesHtml.text
+        html.contains("<code class=\"language-${language}\">")
+        def registration = html.indexOf("hljs.registerLanguage(\"${language}\"")
+        registration > html.indexOf('highlight.min.js')
+        registration < html.indexOf('hljs.highlightAll();')
+
+        where:
+        language | code
+        'xdl'    | 'settings {}'
+        'xdls'   | 'root Settings {}'
     }
 
     private GradleRunner run(List<String> args) {

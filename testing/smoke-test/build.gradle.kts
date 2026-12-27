@@ -37,6 +37,7 @@ val smokeTestImplementation = configurations.getByName("smokeTestImplementation"
 val smokeTestDistributionRuntimeOnly = configurations.getByName("smokeTestDistributionRuntimeOnly")
 val smokeTestBinDistribution = configurations.getByName("smokeTestBinDistribution")
 val smokeTestSrcDistribution = configurations.getByName("smokeTestSrcDistribution")
+val smokeTestLocalRepository = configurations.getByName("smokeTestLocalRepository")
 
 dependencies {
     testFixturesImplementation(projects.internalIntegTesting)
@@ -72,6 +73,8 @@ dependencies {
     // These will make the bin and src distribution available through `IntegrationTestBuildContext`
     smokeTestBinDistribution(projects.distributionsFull)
     smokeTestSrcDistribution(projects.distributionsFull)
+    // Smoke test builds that apply the Kotlin DSL plugins use the ones built from this checkout. The Gradleception smoke tests do not, see AbstractGradleceptionSmokeTest.
+    smokeTestLocalRepository(projects.kotlinDslPlugins)
 }
 
 androidHomeWarmup {
@@ -79,6 +82,7 @@ androidHomeWarmup {
     sdkVersions.set(
         listOf(
             SdkVersion(compileSdk = 36, buildTools = "36.0.0", agpVersion = "9.0.1"),
+            SdkVersion(compileSdk = 36, buildTools = "37.0.0", agpVersion = "9.0.1"),
         ),
     )
 }

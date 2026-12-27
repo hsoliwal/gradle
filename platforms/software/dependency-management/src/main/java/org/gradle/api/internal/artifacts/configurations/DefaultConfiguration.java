@@ -1548,7 +1548,7 @@ public abstract class DefaultConfiguration extends AbstractFileCollection implem
     }
 
     @Override
-    public boolean isDeprecatedForDeclarationAgainst() {
+    public boolean isDeprecatedForDeclaration() {
         return declarationDeprecated;
     }
 
@@ -1832,7 +1832,7 @@ public abstract class DefaultConfiguration extends AbstractFileCollection implem
         }
 
         @Override
-        public boolean equals(Object o) {
+        public boolean equals(@Nullable Object o) {
             if (this == o) {
                 return true;
             }
@@ -1881,7 +1881,7 @@ public abstract class DefaultConfiguration extends AbstractFileCollection implem
 
             @Override
             boolean isDeprecated(ConfigurationInternal configuration) {
-                return configuration.isDeprecatedForDeclarationAgainst();
+                return configuration.isDeprecatedForDeclaration();
             }
         };
 

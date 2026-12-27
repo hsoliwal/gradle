@@ -26,8 +26,9 @@ import org.gradle.language.nativeplatform.internal.IncludeDirectives
 import org.gradle.language.nativeplatform.internal.incremental.sourceparser.TestIncludeParser
 import org.gradle.test.fixtures.file.TestFile
 import org.gradle.test.fixtures.file.TestNameTestDirectoryProvider
+import org.gradle.test.fixtures.lifecycle.Rule
 import org.gradle.util.UsesNativeServices
-import org.junit.Rule
+import org.jspecify.annotations.NonNull
 import spock.lang.Specification
 
 import javax.annotation.Nullable
@@ -420,7 +421,7 @@ class IncrementalCompileProcessorTest extends Specification {
             this.compilationState = newValue
         }
 
-        CompilationState update(ObjectHolder.UpdateAction<CompilationState> updateAction) {
+        CompilationState update(@NonNull ObjectHolder.UpdateAction<CompilationState> updateAction) {
             throw new UnsupportedOperationException()
         }
 
