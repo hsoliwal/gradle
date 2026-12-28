@@ -23,10 +23,10 @@ import org.gradle.integtests.fixtures.configurationcache.ConfigurationCacheFixtu
 import org.gradle.integtests.fixtures.executer.GradleExecuter
 import org.gradle.integtests.fixtures.resolve.ResolveTestFixture
 import org.gradle.test.fixtures.file.TestFile
+import org.gradle.test.fixtures.lifecycle.Rule
 import org.gradle.test.fixtures.server.http.MavenHttpPluginRepository
 import org.gradle.test.precondition.Requires
 import org.gradle.test.preconditions.TestExecutionPreconditions
-import org.junit.Rule
 import spock.lang.Issue
 
 class TomlDependenciesExtensionIntegrationTest extends AbstractVersionCatalogIntegrationTest {
@@ -715,6 +715,32 @@ my-other-lib = {group = "org.gradle.test", name="lib2", version.ref="rich"}
         }
     }
 
+    @Issue("https://github.com/gradle/gradle/issues/27208")
+    @VersionCatalogProblemTestFor(
+        VersionCatalogProblemId.UNSUPPORTED_PLUGIN_VERSION_NOTATION
+    )
+    def "reasonable error message if an imported catalog has a plugin with non-required constraints"() {
+        file("gradle/other.versions.toml") << """
+            [plugins]
+            greeter = { id = "com.acme.greeter", version.strictly = "1.5" }
+        """
+        settingsFile """
+            dependencyResolutionManagement {
+                versionCatalogs {
+                    other {
+                        from(files("gradle/other.versions.toml"))
+                    }
+                }
+            }
+        """
+
+        when:
+        fails ':help'
+
+        then:
+        verifyUnsupportedPluginVersionProblem('{strictly 1.5}', "catalog other.versions.toml", "other")
+    }
+
     def "can use nested versions, libraries and bundles"() {
         tomlFile << """
 [versions]
@@ -1267,5 +1293,53 @@ $alias = $declaration
         'strict version'    | 'lib'     | 'Invalid version notation in version catalog' | '[libraries]\nlib = { module = "g:n", version.strictly = "1.0 <payload>" }\n'
         'plugin id'         | 'plug'    | 'Invalid version catalog plugin notation'     | '[plugins]\nplug = { id = "p <payload>", version = "1.0" }\n'
         'version'           | 'plug'    | 'Invalid version notation in version catalog' | '[plugins]\nplug = "p:1.0 <payload>"\n'
+    }
+
+    def "#entry of #alias cannot be the path '#value'"() {
+        tomlFile << toml.replace('<value>', value.replace('\\', '\\\\'))
+
+        when:
+        fails 'help'
+
+        then:
+        verifyAll(receivedProblem) {
+            fqid == "Dependencies:Declaration:$problem"
+            contextualLabel == "In version catalog libs, on alias '$alias' $entry '$value' $reason"
+        }
+
+        where:
+        [value, reason] << [
+            ['1.0/../../lib', "cannot contain '/'"],
+            ['..\\lib', "cannot contain '\\'"],
+            ['..', "cannot consist only of '.' characters"],
+        ]
+        combined:
+        entry               | alias     | problem                                       | toml
+        'version'           | 'example' | 'Invalid version notation in version catalog' | '[versions]\nexample = "<value>"\n[libraries]\nlib = { module = "g:n", version.ref = "example" }\n'
+        'version'           | 'example' | 'Invalid version notation in version catalog' | '[versions]\nexample = "<value>"\n[plugins]\nplug = { id = "p", version.ref = "example" }\n'
+        'rejected version'  | 'lib'     | 'Invalid version notation in version catalog' | '[libraries]\nlib = { module = "g:n", version = { require = "1.0", reject = ["<value>"] } }\n'
+        'group'             | 'lib'     | 'Invalid version catalog dependency notation' | '[libraries]\nlib = { group = "<value>", name = "n", version = "1.0" }\n'
+        'name'              | 'lib'     | 'Invalid version catalog dependency notation' | '[libraries]\nlib = { group = "g", name = "<value>", version = "1.0" }\n'
+        'strict version'    | 'lib'     | 'Invalid version notation in version catalog' | '[libraries]\nlib = { module = "g:n", version.strictly = "<value>" }\n'
+        'plugin id'         | 'plug'    | 'Invalid version catalog plugin notation'     | '[plugins]\nplug = { id = "<value>", version = "1.0" }\n'
+        'version'           | 'plug'    | 'Invalid version notation in version catalog' | '[plugins]\nplug = { id = "p", version = "<value>" }\n'
+    }
+
+    def "a version that no library or plugin references can be a path"() {
+        tomlFile << """[versions]
+image = "registry.example/base/image"
+"""
+        buildFile << """
+            tasks.register("show") {
+                def image = libs.versions.image
+                doLast { println("image: " + image.get()) }
+            }
+        """
+
+        when:
+        succeeds 'show'
+
+        then:
+        outputContains("image: registry.example/base/image")
     }
 }

@@ -22,6 +22,7 @@ import org.gradle.api.artifacts.component.ModuleComponentIdentifier;
 import org.gradle.internal.component.external.model.ModuleComponentArtifactMetadata;
 import org.gradle.internal.component.model.IvyArtifactName;
 import org.gradle.internal.resource.ExternalResourceName;
+import org.gradle.internal.uri.UriDisplay;
 
 import java.net.URI;
 import java.util.Map;
@@ -38,19 +39,19 @@ public class IvyResourcePattern extends AbstractResourcePattern implements Resou
 
     @Override
     public String toString() {
-        return "Ivy pattern '" + getPattern() + "'";
+        return "Ivy pattern '" + UriDisplay.maskUserInfo(getPattern()) + "'";
     }
 
     @Override
     public ExternalResourceName getLocation(ModuleComponentArtifactMetadata artifact) {
         Map<String, String> attributes = toAttributes(artifact);
-        return getBase().getRoot().resolve(substituteTokens(getBase().getPath(), attributes));
+        return locate(getBase().getPath(), attributes);
     }
 
     @Override
     public ExternalResourceName toVersionListPattern(ModuleIdentifier module, IvyArtifactName artifact) {
         Map<String, String> attributes = toAttributes(module, artifact);
-        return getBase().getRoot().resolve(substituteTokens(getBase().getPath(), attributes));
+        return locate(getBase().getPath(), attributes);
     }
 
     @Override
@@ -66,8 +67,7 @@ public class IvyResourcePattern extends AbstractResourcePattern implements Resou
             "artifact", componentIdentifier.getModule(),
             "revision", componentIdentifier.getVersion()
         );
-        ExternalResourceName resolve = getBase().getRoot().resolve(substituteTokens(getPathWithoutArtifactPart(), attributes));
-        return resolve;
+        return locate(getPathWithoutArtifactPart(), attributes);
     }
 
     protected String getPathWithoutArtifactPart() {

@@ -18,8 +18,8 @@ package org.gradle.internal.cc.impl
 
 
 import org.gradle.test.fixtures.file.TestFile
+import org.gradle.test.fixtures.lifecycle.Rule
 import org.gradle.test.fixtures.server.http.HttpServer
-import org.junit.Rule
 import spock.lang.Issue
 
 class ConfigurationCacheRemoteBuildScriptIntegrationTest extends AbstractConfigurationCacheIntegrationTest {
@@ -70,6 +70,35 @@ class ConfigurationCacheRemoteBuildScriptIntegrationTest extends AbstractConfigu
         then:
         output.contains "Calculating task graph as configuration cache cannot be reused because remote script $scriptUrl has changed."
         configurationCache.assertStateStored()
+    }
+
+    def "does not show credentials embedded in the URL of a changed remote script"() {
+        given:
+        buildFile.text = """
+            apply from: '${scriptUrl.replace("http://", "http://someuser:s3cret@")}'
+            task ok
+        """
+
+        when:
+        configurationCacheRun 'ok'
+
+        then:
+        configurationCache.assertStateStored()
+
+        when:
+        scriptFile << """
+            print 'update remote script'
+        """
+        server.expectHead "/$scriptName", scriptFile
+        server.expectGet "/$scriptName", scriptFile
+
+        and:
+        configurationCacheRun 'ok'
+
+        then:
+        output.contains "Calculating task graph as configuration cache cannot be reused because remote script http://***@${server.uri.host}:${server.port}/${scriptName} has changed."
+        !output.contains("s3cret")
+        !output.contains("someuser")
     }
 
     def "reuse cache if remote script is up to date"() {

@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-import com.gradle.develocity.agent.gradle.internal.test.PredictiveTestSelectionConfigurationInternal
 import com.gradle.develocity.agent.gradle.internal.test.TestDistributionConfigurationInternal
 import com.gradle.develocity.agent.gradle.test.DevelocityTestConfiguration
 import gradlebuild.basics.BuildEnvironment
@@ -26,7 +25,6 @@ import gradlebuild.basics.maxTestDistributionLocalExecutors
 import gradlebuild.basics.maxTestDistributionPartitionSecond
 import gradlebuild.basics.maxTestDistributionRemoteExecutors
 import gradlebuild.basics.predictiveTestSelectionEnabled
-import gradlebuild.basics.predictiveTestSelectionServerUrl
 import gradlebuild.basics.rerunAllTests
 import gradlebuild.basics.testDistributionDogfoodingTag
 import gradlebuild.basics.testDistributionEnabled
@@ -151,6 +149,7 @@ fun addDependencies() {
         testImplementation(testLibs.findLibrary("groovyTest").get())
         testImplementation(libs.findLibrary("groovyXml").get())
         testImplementation(testLibs.findLibrary("spock").get())
+        testImplementation(testLibs.findLibrary("junitJupiter").get())
         testImplementation(testLibs.findLibrary("junit5Vintage").get())
         testImplementation(testLibs.findLibrary("spockJUnit4").get())
         testImplementation(testLibs.findLibrary("mockitoCore").get())
@@ -315,10 +314,12 @@ fun configureTests() {
 
         extensions.findByType<DevelocityTestConfiguration>()?.testDistribution {
             this as TestDistributionConfigurationInternal
-            server = uri(testDistributionServerUrl.orElse("https://gbt-td.grdev.net"))
-
             if (project.testDistributionEnabled && !isUnitTest() && !isPerformanceProject() && !isNativeProject() && !isKotlinDslToolingBuilders()) {
                 enabled = true
+                server = uri(
+                    testDistributionServerUrl.orNull
+                        ?: throw GradleException("Test Distribution is enabled for task '$path' but no server is configured. Pass the server with -PtestDistributionServerUrl=<url> or set it in gradle.properties.")
+                )
                 project.maxTestDistributionPartitionSecond?.apply {
                     preferredMaxDuration = Duration.ofSeconds(this)
                 }
@@ -342,15 +343,6 @@ fun configureTests() {
                     requirements = listOf(dogfoodingTag)
                 }
             }
-        }
-
-        // Set on every test task, not only the PTS-enabled ones: the selection server is shared per
-        // build invocation, so tasks that disagree fail with "Client was already created for a
-        // different server".
-        // Don't move this line into the lambda as it may cause config cache problems
-        val ptsServerUrl = project.predictiveTestSelectionServerUrl.getOrElse("https://ge.gradle.org")
-        extensions.findByType<DevelocityTestConfiguration>()?.predictiveTestSelection {
-            (this as PredictiveTestSelectionConfigurationInternal).server = uri(ptsServerUrl)
         }
 
         if (project.supportsPredictiveTestSelection() && !isUnitTest()) {

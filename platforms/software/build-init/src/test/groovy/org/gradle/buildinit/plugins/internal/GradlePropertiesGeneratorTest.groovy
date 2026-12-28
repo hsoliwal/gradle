@@ -19,7 +19,7 @@ package org.gradle.buildinit.plugins.internal
 import org.gradle.api.file.Directory
 import org.gradle.api.file.RegularFile
 import org.gradle.test.fixtures.file.TestNameTestDirectoryProvider
-import org.junit.Rule
+import org.gradle.test.fixtures.lifecycle.Rule
 import spock.lang.Specification
 
 class GradlePropertiesGeneratorTest extends Specification {
@@ -66,5 +66,21 @@ class GradlePropertiesGeneratorTest extends Specification {
         !propertiesFile.text.contains('org.gradle.parallel=')
         !propertiesFile.text.contains('org.gradle.caching=')
         propertiesFile.text.contains('org.gradle.configuration-cache=true')
+    }
+
+    def "turns on Maven mirror settings when asked to"() {
+        when:
+        GradlePropertiesGenerator.generate(settings, true)
+
+        then:
+        propertiesFile.text.contains('org.gradle.mirror.maven.settings=true')
+    }
+
+    def "leaves Maven mirror settings alone by default"() {
+        when:
+        GradlePropertiesGenerator.generate(settings)
+
+        then:
+        !propertiesFile.text.contains('org.gradle.mirror.maven.settings')
     }
 }

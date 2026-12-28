@@ -25,7 +25,6 @@ import org.gradle.test.fixtures.maven.MavenRepository
 import org.gradle.test.fixtures.plugin.PluginBuilder
 import org.gradle.test.precondition.Requires
 import org.gradle.test.preconditions.TestEnvironmentPreconditions
-import org.gradle.integtests.fixtures.modes.ToBeFixedForIsolatedProjects
 
 
 @LeaksFileHandles
@@ -124,7 +123,6 @@ class ResolvingFromSingleCustomPluginRepositorySpec extends AbstractDependencyRe
         repoType << [IVY, MAVEN]
     }
 
-    @ToBeFixedForIsolatedProjects(because = "plugin repository cross-project")
     def "can apply plugin from #repoType repo to subprojects"() {
         given:
         publishTestPlugin(repoType)
@@ -132,16 +130,14 @@ class ResolvingFromSingleCustomPluginRepositorySpec extends AbstractDependencyRe
           plugins {
               id "org.example.plugin" version "1.0" apply false
           }
-
-          subprojects {
-            apply plugin: 'org.example.plugin'
-          }
         """
+        buildFile("sub/build.gradle", """
+            apply plugin: 'org.example.plugin'
+        """)
 
         and:
         useCustomRepository(PathType.ABSOLUTE)
-        createDirs("sub")
-        settingsFile << """
+        settingsFile """
             include 'sub'
         """
 
@@ -200,6 +196,28 @@ class ResolvingFromSingleCustomPluginRepositorySpec extends AbstractDependencyRe
 
         where:
         repoType << [IVY, MAVEN]
+    }
+
+    def "reports why the marker of a plugin cannot be used"() {
+        given:
+        repo = mavenRepo
+        mavenRepo.module("org.example.foo", "org.example.foo.gradle.plugin", "1.1").parent("org.example", "missing-parent", "1.0").publish()
+        buildFile """
+          plugins {
+              id "org.example.foo" version "1.1"
+          }
+        """
+
+        and:
+        useCustomRepository(PathType.ABSOLUTE)
+
+        when:
+        fails("help")
+
+        then:
+        failure.assertHasErrorOutput("Plugin [id: 'org.example.foo', version: '1.1'] was not found in any of the following sources:")
+        failure.assertHasCause("Could not resolve org.example.foo:org.example.foo.gradle.plugin:1.1.")
+        failure.assertHasCause("Could not find org.example:missing-parent:1.0.")
     }
 
     def "Works with subprojects and relative #repoType repo specification."() {

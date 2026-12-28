@@ -24,7 +24,6 @@ import org.gradle.api.file.FileSystemLocation
 import org.gradle.api.provider.Provider
 import org.gradle.integtests.fixtures.AbstractHttpDependencyResolutionTest
 import org.gradle.integtests.fixtures.executer.GradleContextualExecuter
-import org.gradle.integtests.fixtures.modes.ToBeFixedForIsolatedProjects
 import org.gradle.test.precondition.Requires
 import org.gradle.test.preconditions.TestExecutionPreconditions
 import spock.lang.Issue
@@ -33,6 +32,7 @@ import spock.lang.Issue
  * Ensures that artifact transform parameters are isolated from one another and the surrounding project state.
  */
 class ArtifactTransformIsolationIntegrationTest extends AbstractHttpDependencyResolutionTest implements ArtifactTransformTestFixture {
+
     def setup() {
         settingsFile << """
             rootProject.name = 'root'
@@ -146,6 +146,130 @@ abstract class Resolve extends Copy {
         "Map"         | "[a: 'b'] as Map<String, String>"     | "[a:b]"
         "Directory"   | "layout.projectDirectory.dir('foo')"  | File.separator + "foo"
         "RegularFile" | "layout.projectDirectory.file('foo')" | File.separator + "foo"
+    }
+
+    @Issue("https://github.com/gradle/gradle/issues/34667")
+    def "can isolate file system location property with #valueType value"() {
+        given:
+        mavenRepo.module("test", "test", "1.3").publish()
+
+        buildFile """
+            abstract class PrintTransform implements TransformAction<Parameters> {
+                interface Parameters extends TransformParameters {
+                    @Internal
+                    Property<FileSystemLocation> getValue()
+                }
+
+                @InputArtifact
+                abstract Provider<FileSystemLocation> getInputArtifact()
+
+                void transform(TransformOutputs outputs) {
+                    println("value = \${parameters.value.get().asFile}")
+                    outputs.file(inputArtifact.get().asFile)
+                }
+            }
+
+            repositories {
+                maven { url = "${mavenRepo.uri}" }
+            }
+
+            configurations {
+                compile
+            }
+
+            dependencies {
+                compile 'test:test:1.3'
+            }
+
+            dependencies {
+                registerTransform(PrintTransform) {
+                    from.attribute(artifactType, 'jar')
+                    to.attribute(artifactType, 'transformedJar')
+                    parameters {
+                        value = $value
+                    }
+                }
+            }
+
+            tasks.register("resolve", Resolve) {
+                artifactTypeAttribute = 'transformedJar'
+                into layout.buildDirectory.dir('transformed')
+            }
+        """
+
+        when:
+        succeeds("resolve")
+
+        then:
+        outputContains("value = ")
+        outputContains(File.separator + "foo")
+
+        where:
+        valueType     | value
+        "Directory"   | "layout.projectDirectory.dir('foo')"
+        "RegularFile" | "layout.projectDirectory.file('foo')"
+    }
+
+    @Issue("https://github.com/gradle/gradle/issues/34667#issuecomment-3249221078")
+    def "can isolate #propertyType set from a provider"() {
+        given:
+        mavenRepo.module("test", "test", "1.3").publish()
+
+        buildFile """
+            abstract class PrintTransform implements TransformAction<Parameters> {
+                interface Parameters extends TransformParameters {
+                    @Internal
+                    ${propertyType} getValue()
+                }
+
+                @InputArtifact
+                abstract Provider<FileSystemLocation> getInputArtifact()
+
+                void transform(TransformOutputs outputs) {
+                    println("value = \${parameters.value.get().asFile}")
+                    outputs.file(inputArtifact.get().asFile)
+                }
+            }
+
+            repositories {
+                maven { url = "${mavenRepo.uri}" }
+            }
+
+            configurations {
+                compile
+            }
+
+            dependencies {
+                compile 'test:test:1.3'
+            }
+
+            dependencies {
+                registerTransform(PrintTransform) {
+                    from.attribute(artifactType, 'jar')
+                    to.attribute(artifactType, 'transformedJar')
+                    parameters {
+                        value = $value
+                    }
+                }
+            }
+
+            tasks.register("resolve", Resolve) {
+                artifactTypeAttribute = 'transformedJar'
+                into layout.buildDirectory.dir('transformed')
+            }
+        """
+
+        when:
+        succeeds("resolve")
+
+        then:
+        outputContains("value = ")
+        outputContains(File.separator + "foo")
+
+        where:
+        propertyType          | value
+        "RegularFileProperty" | "layout.file(providers.provider { file('foo') })"
+        "DirectoryProperty"   | "layout.dir(providers.provider { file('foo') })"
     }
 
     @Issue("https://github.com/gradle/gradle/issues/34667")
@@ -366,13 +490,13 @@ abstract class Resolve extends Copy {
         }
     }
 
-    @ToBeFixedForIsolatedProjects(because = "allprojects")
     def "cannot register a transform from a custom classloader"() {
         createDirs("producer", "consumer")
         settingsFile << """
             include 'producer', 'consumer'
         """
-        buildFile << """
+        setupBuildWithColorAttributes()
+        buildFile("consumer/build.gradle", """
             def classLoader = new GroovyClassLoader(this.class.classLoader)
             def MakeGreen = classLoader.parseClass(\"\"\"abstract class MakeGreen implements ${TransformAction.name}<${TransformParameters.name}.None> {
                 @${InputArtifact.name}
@@ -383,22 +507,22 @@ abstract class Resolve extends Copy {
                     def output = outputs.file(input.name + ".green")
                     output.text = input.text + ".green"
                 }
-            }\"\"\")"""
-        setupBuildWithColorTransform(buildFile)
+            }\"\"\")
 
-        buildFile << """
-            project(":consumer") {
-                dependencies {
-                    implementation project(":producer")
+            dependencies {
+                registerTransform(MakeGreen) {
+                    from.attribute(color, 'blue')
+                    to.attribute(color, 'green')
                 }
+                implementation project(":producer")
             }
-        """
+        """)
         def isConfigCache = GradleContextualExecuter.configCache
 
         when:
         fails ':consumer:resolve'
         then:
-        failureDescriptionContains(isConfigCache ? "MakeGreen" : "Execution failed for task ':consumer:resolve' (registered in build file 'build.gradle').")
+        failureDescriptionContains(isConfigCache ? "MakeGreen" : "Execution failed for task ':consumer:resolve' (registered in settings file 'settings.gradle').")
         failureCauseContains(isConfigCache ? "MakeGreen" : "Could not isolate parameters TransformParameters.None of artifact transform MakeGreen")
     }
 }

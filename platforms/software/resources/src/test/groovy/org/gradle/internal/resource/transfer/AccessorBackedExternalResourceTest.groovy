@@ -22,7 +22,7 @@ import org.gradle.internal.resource.ExternalResource
 import org.gradle.internal.resource.ExternalResourceName
 import org.gradle.internal.resource.metadata.ExternalResourceMetaData
 import org.gradle.test.fixtures.file.TestNameTestDirectoryProvider
-import org.junit.Rule
+import org.gradle.test.fixtures.lifecycle.Rule
 import spock.lang.Specification
 
 class AccessorBackedExternalResourceTest extends Specification {
@@ -31,6 +31,15 @@ class AccessorBackedExternalResourceTest extends Specification {
     def resourceAccessor = Mock(ExternalResourceAccessor)
     def resourceUploader = Mock(ExternalResourceUploader)
     def resourceLister = Mock(ExternalResourceLister)
+
+    def "description does not include the user info of the name"() {
+        def name = new ExternalResourceName(URI.create("http://user:secret@host/a/b"))
+        def resource = new AccessorBackedExternalResource(name, resourceAccessor, resourceUploader, resourceLister, true)
+
+        expect:
+        resource.displayName == "http://***@host/a/b"
+        resource.toString() == "http://***@host/a/b"
+    }
 
     def "can copy content to a file"() {
         def name = new ExternalResourceName("resource")

@@ -18,6 +18,9 @@ The diagram below shows the current set of architecture modules and platforms:
         core_runtime["core-runtime module"]
         style core_runtime stroke:#1abc9c,fill:#b1f4e7,stroke-width:2px,color:#000;
 
+        entry_points["entry-points module"]
+        style entry_points stroke:#1abc9c,fill:#b1f4e7,stroke-width:2px,color:#000;
+
         core_configuration["core-configuration module"]
         style core_configuration stroke:#1abc9c,fill:#b1f4e7,stroke-width:2px,color:#000;
 
@@ -40,11 +43,17 @@ The diagram below shows the current set of architecture modules and platforms:
     style reporting_plugins fill:#c2e0f4,stroke:#3498db,stroke-width:2px,color:#000;
     reporting_plugins --> core
 
+    subgraph essential_plugins["essential-plugins platform"]
+    end
+    style essential_plugins fill:#c2e0f4,stroke:#3498db,stroke-width:2px,color:#000;
+    essential_plugins --> core
+
     subgraph software["software platform"]
     end
     style software fill:#c2e0f4,stroke:#3498db,stroke-width:2px,color:#000;
     software --> core
     software --> reporting_plugins
+    software --> essential_plugins
 
     subgraph jvm["jvm platform"]
     end
@@ -87,15 +96,21 @@ It might be creating an application, setting up development environments, orches
 
 This platform does not provide special support for a particular kind of automation. This is the responsibility of other platforms.
 
-It is made up of 3 architecture modules:
+It is made up of 4 architecture modules:
 
 - **core-runtime**: Provides the runtimes or "containers" in which code runs. These runtimes include the Gradle client, the daemon and the worker processes. This is the base module on which all other architecture modules depend.
 - **core-configuration**: Allows the build structure and work, such as tasks, to be specified. This includes the project model, the DSL, plugin resolution and so on.
 - **core-execution**: Runs the work efficiently. This includes scheduling, execution, caching and so on.
+- **entry-points**: The programs that users start to run Gradle. This includes the Gradle wrapper, the command-line parser and the Tooling API, which IDEs and other tools use to run builds.
 
 ### Reporting plugins platform
 
 This is a platform that builds on the core platform to provide the `reporting-base` plugin with the reporting extension and the public reporting API, and the `build-dashboard` plugin.
+
+### Essential plugins platform
+
+This is a platform that builds on the core automation platform to provide the plugins that are applied to every build, regardless of what it builds.
+This includes the help and wrapper plugins.
 
 ### Software development platform
 
@@ -127,7 +142,7 @@ This platform provides specific support for Swift, C++ and C.
 
 ### DSL platform
 
-This is a platform that builds on the core, software, JVM and plugin development platforms. It provides the Groovy DSL and the Kotlin DSL. This covers the Groovy script compiler and the base classes of Groovy build scripts, the Kotlin DSL plugins, Kotlin precompiled script plugins and the tooling models that IDEs use for Kotlin build scripts. Core keeps the DSL-agnostic parts, such as script sources and the selection of a DSL by file extension.
+This is a platform that builds on the core, software, JVM and plugin development platforms. It provides the Groovy DSL, the Kotlin DSL and the Declarative DSL. This covers the Groovy script compiler, the base classes of Groovy build scripts, Groovy precompiled script plugins, the Kotlin DSL plugins, Kotlin precompiled script plugins, the Declarative DSL schema, evaluator and script plugin factory, and the tooling models that IDEs use for Kotlin and Declarative build scripts. Core keeps the DSL-agnostic parts, such as script sources and the selection of a DSL by file extension.
 
 ## Cross-cutting architecture modules
 

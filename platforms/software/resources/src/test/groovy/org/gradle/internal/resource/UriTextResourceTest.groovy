@@ -21,7 +21,7 @@ import org.gradle.api.resources.MissingResourceException
 import org.gradle.internal.file.RelativeFilePathResolver
 import org.gradle.test.fixtures.file.TestFile
 import org.gradle.test.fixtures.file.TestNameTestDirectoryProvider
-import org.junit.Rule
+import org.gradle.test.fixtures.lifecycle.Rule
 import spock.lang.Specification
 
 import java.nio.charset.Charset
@@ -268,6 +268,19 @@ class UriTextResourceTest extends Specification {
         resource.displayName == '<file-type> \'https://www.gradle.org/unknown.txt\''
         resource.longDisplayName.displayName == '<file-type> \'https://www.gradle.org/unknown.txt\''
         resource.shortDisplayName.displayName == '<file-type> \'https://www.gradle.org/unknown.txt\''
+    }
+
+    def doesNotIncludeUserInfoOfUriInDisplayName() {
+        when:
+        def uri = new URI("https://user:secret@www.gradle.org/unknown.txt")
+        UriTextResource resource = new UriTextResource("<file-type>", uri, resolver)
+
+        then:
+        resource.displayName == '<file-type> \'https://***@www.gradle.org/unknown.txt\''
+        resource.longDisplayName.displayName == '<file-type> \'https://***@www.gradle.org/unknown.txt\''
+        resource.shortDisplayName.displayName == '<file-type> \'https://***@www.gradle.org/unknown.txt\''
+        resource.location.displayName == '<file-type> \'https://***@www.gradle.org/unknown.txt\''
+        resource.location.URI == uri
     }
 
     def extractsCharacterEncodingFromContentType() {

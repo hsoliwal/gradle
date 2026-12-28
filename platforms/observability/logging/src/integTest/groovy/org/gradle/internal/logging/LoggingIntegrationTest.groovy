@@ -25,7 +25,7 @@ import org.gradle.integtests.fixtures.executer.ExecutionResult
 import org.gradle.integtests.fixtures.modes.ToBeFixedForConfigurationCache
 import org.gradle.integtests.fixtures.modes.UnsupportedWithConfigurationCache
 import org.gradle.test.fixtures.file.TestFile
-import org.junit.Rule
+import org.gradle.test.fixtures.lifecycle.Rule
 
 class LoggingIntegrationTest extends AbstractIntegrationSpec {
 
@@ -85,7 +85,6 @@ class LoggingIntegrationTest extends AbstractIntegrationSpec {
                 'An error log message.',
                 'An error message which is logged at ERROR level',
                 'external ERROR error message',
-                '[ant:echo] An error message logged from Ant',
                 'A severe log message logged using JUL',
                 'init : ERROR err',
                 'init :buildSrc ERROR err'
@@ -93,7 +92,6 @@ class LoggingIntegrationTest extends AbstractIntegrationSpec {
             warning(
                 'A warning log message.',
                 'A task error message which is logged at WARN level',
-                '[ant:echo] A warn message logged from Ant',
                 'A warning log message logged using JUL'
             )
             lifecycle(
@@ -111,7 +109,6 @@ class LoggingIntegrationTest extends AbstractIntegrationSpec {
                 'A message which is logged at INFO level',
                 'Text which is logged at INFO level',
                 'A task message which is logged at INFO level',
-                '[ant:echo] An info message logged from Ant',
                 'An info log message logged using SLF4j',
                 'An info log message logged using JCL',
                 'An info log message logged using Log4j',
@@ -132,7 +129,6 @@ class LoggingIntegrationTest extends AbstractIntegrationSpec {
             )
             debug(
                 'A debug log message.',
-                '[ant:echo] A debug message logged from Ant',
                 'A fine log message logged using JUL'
             )
             trace(
@@ -181,7 +177,6 @@ class LoggingIntegrationTest extends AbstractIntegrationSpec {
         List<String> allArgs = logLevel.args + ['-I', initScript]
 
         when:
-        expectAntDeprecations(level)
         executer.noExtraLogging().inDirectory(loggingDir).withArguments(allArgs)
         run "log"
         then:
@@ -204,7 +199,6 @@ class LoggingIntegrationTest extends AbstractIntegrationSpec {
         List<String> allArgs = logLevel.args + ['-I', initScript] + ['-I', customLoggerInitScript]
 
         when:
-        expectAntDeprecations(level)
         executer.noExtraLogging().inDirectory(loggingDir).withArguments(allArgs)
         run "log"
         then:
@@ -271,19 +265,63 @@ class LoggingIntegrationTest extends AbstractIntegrationSpec {
         level << ['quiet', 'lifecycle', 'info', 'debug']
     }
 
-    // The build logs from Ant, which is deprecated. Remove the Ant logging from the build in Gradle 10.
-    private void expectAntDeprecations(String level) {
-        if (level == 'quiet') {
-            // Deprecation warnings are not logged at the quiet level
-            return
-        }
-        // One for each line of the build using Ant
-        4.times {
-            executer.expectDocumentedDeprecationWarning(
-                "The Project.getAnt() method has been deprecated. This is scheduled to be removed in Gradle 10. " +
-                    "Consult the upgrading guide for further information: https://docs.gradle.org/current/userguide/upgrading_version_9.html#deprecated_ant_builder"
-            )
-        }
+    def "slf4j-only code logs at Gradle log levels with the Gradle markers it is given"() {
+        given:
+        buildFile """
+            class Tool {
+                private final org.slf4j.Marker statusMarker
+
+                Tool(org.slf4j.Marker statusMarker) {
+                    this.statusMarker = statusMarker
+                }
+
+                void run(String message) {
+                    org.slf4j.LoggerFactory.getLogger(Tool).info(statusMarker, message)
+                }
+            }
+
+            tasks.register("log") {
+                doLast {
+                    new Tool(Logging.LIFECYCLE).run("tool:gradle-lifecycle")
+                    new Tool(Logging.QUIET).run("tool:gradle-quiet")
+                    new Tool(org.slf4j.MarkerFactory.getMarker("LIFECYCLE")).run("tool:named-lifecycle")
+                    new Tool(org.slf4j.MarkerFactory.getMarker("QUIET")).run("tool:named-quiet")
+                    new Tool(null).run("tool:no-marker")
+                }
+            }
+        """
+
+        when:
+        run "log"
+
+        then:
+        outputContains("tool:gradle-lifecycle")
+        outputContains("tool:gradle-quiet")
+        outputDoesNotContain("tool:named-lifecycle")
+        outputDoesNotContain("tool:named-quiet")
+        outputDoesNotContain("tool:no-marker")
+
+        when:
+        executer.withArgument("--quiet")
+        run "log"
+
+        then:
+        outputDoesNotContain("tool:gradle-lifecycle")
+        outputContains("tool:gradle-quiet")
+        outputDoesNotContain("tool:named-lifecycle")
+        outputDoesNotContain("tool:named-quiet")
+        outputDoesNotContain("tool:no-marker")
+
+        when:
+        executer.withArgument("--info")
+        run "log"
+
+        then:
+        outputContains("tool:gradle-lifecycle")
+        outputContains("tool:gradle-quiet")
+        outputContains("tool:named-lifecycle")
+        outputContains("tool:named-quiet")
+        outputContains("tool:no-marker")
     }
 }
 

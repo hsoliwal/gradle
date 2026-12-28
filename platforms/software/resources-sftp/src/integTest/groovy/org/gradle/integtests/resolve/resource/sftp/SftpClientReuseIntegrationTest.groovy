@@ -17,13 +17,17 @@
 package org.gradle.integtests.resolve.resource.sftp
 
 import org.gradle.integtests.fixtures.AbstractIntegrationSpec
+import org.gradle.test.fixtures.lifecycle.Rule
 import org.gradle.test.fixtures.server.http.BlockingHttpServer
 import org.gradle.test.fixtures.server.sftp.SFTPServer
-import org.junit.Rule
 
 class SftpClientReuseIntegrationTest extends AbstractIntegrationSpec {
     @Rule final SFTPServer sftpServer = new SFTPServer(temporaryFolder)
     @Rule final BlockingHttpServer coordinator = new BlockingHttpServer()
+
+    def setup() {
+        sftpServer.trustHostKey(executer)
+    }
 
     def "does not attempt to reuse a client that has been disconnected"() {
         coordinator.start()

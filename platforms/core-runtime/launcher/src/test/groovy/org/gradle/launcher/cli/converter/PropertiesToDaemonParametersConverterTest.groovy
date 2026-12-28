@@ -22,7 +22,7 @@ import org.gradle.launcher.daemon.configuration.DaemonBuildOptions
 import org.gradle.launcher.daemon.configuration.DaemonParameters
 import org.gradle.launcher.daemon.toolchain.DaemonJvmCriteria
 import org.gradle.test.fixtures.file.TestNameTestDirectoryProvider
-import org.junit.Rule
+import org.gradle.test.fixtures.lifecycle.Rule
 import spock.lang.Specification
 
 class PropertiesToDaemonParametersConverterTest extends Specification {
@@ -119,6 +119,18 @@ class PropertiesToDaemonParametersConverterTest extends Specification {
         def ex = thrown(IllegalArgumentException)
         ex.message.contains 'org.gradle.daemon.healthcheckinterval'
         ex.message.contains 'bogus'
+    }
+
+    def "shows nice message for non-positive periodic check interval #value"() {
+        when:
+        converter.convert((DaemonBuildOptions.HealthCheckOption.GRADLE_PROPERTY): value, params)
+
+        then:
+        def ex = thrown(IllegalArgumentException)
+        ex.message == "Value '$value' given for org.gradle.daemon.healthcheckinterval Gradle property is invalid (the value should be a positive int)"
+
+        where:
+        value << ["0", "-1"]
     }
 
     def "explicitly sets daemon usage if daemon system property is specified - #enabled"() {

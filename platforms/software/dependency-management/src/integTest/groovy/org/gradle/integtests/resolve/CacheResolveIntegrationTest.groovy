@@ -20,7 +20,6 @@ import org.gradle.cache.internal.scopes.DefaultCacheScopeMapping
 import org.gradle.integtests.fixtures.AbstractHttpDependencyResolutionTest
 import org.gradle.integtests.fixtures.cache.CachingIntegrationFixture
 import org.gradle.integtests.fixtures.executer.GradleContextualExecuter
-import org.gradle.integtests.fixtures.modes.ToBeFixedForIsolatedProjects
 import org.gradle.internal.hash.Hashing
 import org.gradle.test.fixtures.file.TestFile
 import spock.lang.Issue
@@ -77,7 +76,6 @@ task deleteCacheFiles(type: Delete) {
         succeeds('listJars')
     }
 
-    @ToBeFixedForIsolatedProjects(because = "Needs further investigation on IP incompatibility: https://github.com/gradle/gradle/issues/38006")
     void "cache entries are segregated between different repositories"() {
         given:
         def repo1 = ivyHttpRepo('ivy-repo-a')
@@ -112,13 +110,74 @@ task deleteCacheFiles(type: Delete) {
             repositories {
                 ivy { url = "${repo2.uri}" }
             }
-            tasks.retrieve.dependsOn(':a:retrieve')
         """
 
         when:
         module1.ivy.expectGet()
         module1.jar.expectGet()
 
+        then:
+        succeeds ':a:retrieve'
+
+        and:
+        file('a/build/testproject-1.0.jar').assertIsCopyOf(module1.jarFile)
+
+        when:
+        server.resetExpectations()
+        module2.ivy.expectHead()
+        module2.ivy.sha1.expectGet()
+        module2.ivy.expectGet()
+        module2.jar.expectHead()
+        module2.jar.sha1.expectGet()
+        module2.jar.expectGet()
+
+        then:
+        succeeds ':b:retrieve'
+
+        and:
+        file('b/build/testproject-1.0.jar').assertIsCopyOf(module2.jarFile)
+    }
+
+    void "in-memory cache entries are segregated between different repositories within a build"() {
+        given:
+        def repo1 = ivyHttpRepo('ivy-repo-a')
+        def module1 = repo1.module('org.gradle', 'testproject', '1.0').publish()
+        def repo2 = ivyHttpRepo('ivy-repo-b')
+        def module2 = repo2.module('org.gradle', 'testproject', '1.0').publishWithChangedContent()
+
+        and:
+        settingsFile << "include 'a','b'"
+        def header = """
+            configurations {
+                test
+            }
+            dependencies {
+                test "org.gradle:testproject:1.0"
+            }
+            task retrieve(type: Sync) {
+                into 'build'
+                from configurations.test
+            }
+        """
+
+        file("a/build.gradle") << """
+            $header
+            repositories {
+                ivy { url = "${repo1.uri}" }
+            }
+            configurations.test.files
+        """
+
+        file("b/build.gradle") << """
+            $header
+            repositories {
+                ivy { url = "${repo2.uri}" }
+            }
+        """
+
+        when:
+        module1.ivy.expectGet()
+        module1.jar.expectGet()
         module2.ivy.expectHead()
         module2.ivy.sha1.expectGet()
         module2.ivy.expectGet()
@@ -178,8 +237,6 @@ Hello world!
         def invalidPath = "org.spring/core/1.0/$hash/artifact-1.0./../../../../boot/2.0/$hashOfBootJar/pwned.txt"
         def invalidLocation = executer.gradleUserHomeDir.file(cachePath + invalidPath).canonicalFile
 
-        server.allowGetOrHead("/repo/org/boot/2.0/$hashOfBootJar/pwned.txt", fakeDep)
-
         and:
         withValidJavaSource()
         buildWithJavaLibraryAndMavenRepoArtifactOnly()
@@ -193,7 +250,8 @@ dependencies { implementation 'org.spring:core:1.0@/../../../../boot/2.0/$hashOf
         fails('compileJava')
 
         then:
-        failureCauseContains('is not a safe archive entry or path name')
+        // The repository refuses to look for the file: the server fails the test if it receives a request for it
+        failureCauseContains("Artifact extension '/../../../../boot/2.0/$hashOfBootJar/pwned.txt' cannot contain '/'.")
         // If the build did not fail, Gradle would effectively write a file inside org.spring/boot/2.0 instead of inside org.spring/core/1.0
         // If we have the real hash of a JAR in those other coordinates, Gradle could overwrite and replace the real JAR with a malicious one
         !invalidLocation.exists()
@@ -210,8 +268,6 @@ Hello world!
         def invalidPath = "org.spring/../../../../../core/1.0/$hash/artifact-1.0./../../../../.ssh/pwned.txt"
         def invalidLocation = executer.gradleUserHomeDir.file(cachePath + invalidPath).canonicalFile
 
-        server.allowGetOrHead('/repo/org/.ssh/pwned.txt', fakeDep)
-
         and:
         withValidJavaSource()
         buildWithJavaLibraryAndMavenRepoArtifactOnly()
@@ -225,7 +281,8 @@ dependencies { implementation 'org.spring/../../../../../:core:1.0@/../../../../
         fails('compileJava')
 
         then:
-        failureCauseContains('is not a safe archive entry or path name')
+        // The repository refuses to look for the module: the server fails the test if it receives a request for it
+        failureCauseContains("Group 'org.spring/../../../../../' cannot contain '/'.")
         // If the build did not fail, Gradle would effectively write a file inside a folder that is a sibling to the Gradle User Home
         // If this was ~/.gradle, Gradle would have written in ~/.ssh
         !invalidLocation.exists()
@@ -252,7 +309,6 @@ Hello world!
 
         testDep.allowAll()
         abusedCoordinates.allowAll()
-        server.allowGetOrHead('/repo/org/.ssh/pwned.txt', fakeDep)
 
         and:
         withValidJavaSource()
@@ -267,9 +323,53 @@ dependencies { implementation 'org.test:test:1.0' }
         fails('compileJava')
 
         then:
-        failureCauseContains('is not a safe archive entry or path name')
+        // The repository refuses to look for the module: the server fails the test if it receives a request for it
+        failureCauseContains("Group 'org.spring/../../../../../' cannot contain '/'.")
         // If the build did not fail, Gradle would effectively write a file inside a folder that is a sibling to the Gradle User Home
         // If this was ~/.gradle, Gradle would have written in ~/.ssh
+        !invalidLocation.exists()
+    }
+
+    def 'cannot write cache entries outside of dependency cache with coordinates that the repository does not use'() {
+        given:
+        def fakeDep = temporaryFolder.testDirectory.file('fake-repo/pwned.txt')
+        fakeDep << """
+Hello world!
+"""
+        def hash = Hashing.sha1().hashFile(fakeDep).toString()
+        def invalidPath = "org.spring/../../../../../core/1.0/$hash/core-1.0.txt"
+        def invalidLocation = executer.gradleUserHomeDir.file(cachePath + invalidPath).canonicalFile
+
+        // The layout of the repository has no group, so the repository does not validate it: only the cache protects itself
+        server.allowGetOrHead('/repo/core/1.0/core-1.0.txt', fakeDep)
+
+        and:
+        withValidJavaSource()
+        buildFile << """
+plugins {
+    id('java-library')
+}
+
+repositories {
+    ivy {
+        url = "${mavenHttpRepo.uri}"
+        patternLayout {
+            artifact("[module]/[revision]/[artifact]-[revision].[ext]")
+        }
+        metadataSources {
+            artifact()
+        }
+    }
+}
+
+dependencies { implementation 'org.spring/../../../../../:core:1.0@txt' }
+"""
+
+        when:
+        fails('compileJava')
+
+        then:
+        failureCauseContains('is not a safe archive entry or path name')
         !invalidLocation.exists()
     }
 

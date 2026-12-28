@@ -54,7 +54,6 @@ class DefaultMavenLocalRepositoryTest extends Specification {
     @CompileStatic
     DefaultMavenArtifactRepository createRepository() {
         return TestUtil.newInstance(DefaultMavenLocalArtifactRepository,
-            resolver,
             transportFactory,
             locallyAvailableResourceFinder,
             TestUtil.instantiatorFactory(),
@@ -83,7 +82,7 @@ class DefaultMavenLocalRepositoryTest extends Specification {
         def file = new File('repo')
         def uri = file.toURI()
         _ * resolver.resolveUri('repo-dir') >> uri
-        transportFactory.createTransport('file', 'repo', _, _) >> transport()
+        transportFactory.createTransport({ it == ['file'] as Set }, 'repo', _, _, _) >> transport()
 
         and:
         repository.name = 'repo'

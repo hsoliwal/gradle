@@ -25,10 +25,10 @@ import org.gradle.internal.scan.config.fixtures.ApplyDevelocityPluginFixture
 import org.gradle.test.fixtures.file.DoesNotSupportNonAsciiPaths
 import org.gradle.test.fixtures.file.TestFile
 import org.gradle.test.fixtures.file.TestNameTestDirectoryProvider
+import org.gradle.test.fixtures.lifecycle.Rule
 import org.gradle.testkit.runner.BuildResult
 import org.gradle.testkit.runner.TaskOutcome
 import org.gradle.testkit.runner.internal.ToolingApiGradleExecutor
-import org.junit.Rule
 
 /**
  * For these tests to run you need to set ANDROID_SDK_ROOT to your Android SDK directory
@@ -106,7 +106,7 @@ class AbstractAndroidProjectSmokeTest extends AbstractSmokeTest implements Runne
             // These projects apply the Develocity plugin and use the remote build cache, so a Develocity outage makes
             // the Develocity agent log connection stack traces to the build output. Those are infrastructure noise
             // unrelated to what these smoke tests verify. See https://github.com/gradle/gradle-private/issues/5290
-            .ignoreStackTraces("Develocity agent may log stack traces when ge.gradle.org / the remote build cache is unavailable")
+            .ignoreStackTraces("Develocity agent may log stack traces when the Develocity Server or Edge is unavailable")
 
         if (JavaVersion.current().isJava9Compatible()) {
             runner.withJvmArguments(

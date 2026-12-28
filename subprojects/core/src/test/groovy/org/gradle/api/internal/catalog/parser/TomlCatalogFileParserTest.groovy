@@ -31,7 +31,6 @@ import org.gradle.api.internal.catalog.PluginModel
 import org.gradle.api.internal.catalog.problems.VersionCatalogProblemId
 import org.gradle.api.internal.catalog.problems.VersionCatalogProblemTestFor
 import org.gradle.api.problems.internal.ProblemsInternal
-import org.gradle.test.fixtures.ExpectDeprecation
 import org.gradle.util.TestUtil
 import spock.lang.Specification
 
@@ -72,7 +71,7 @@ class TomlCatalogFileParserTest extends Specification {
             withGroup 'com.google.guava'
             withName 'guava'
             withVersion {
-                require '18.0-jre'
+                require '33.8.0-jre'
             }
         }
     }
@@ -100,7 +99,7 @@ class TomlCatalogFileParserTest extends Specification {
         parse('one-version')
 
         then:
-        hasVersion('guava', '17')
+        hasVersion('guava', '33.8.0-jre')
     }
 
     def "parses a file with a single plugin and nothing else"() {
@@ -223,7 +222,6 @@ class TomlCatalogFileParserTest extends Specification {
         }
     }
 
-    @ExpectDeprecation("Declaring a plugin version in a version catalog with constraints other than a required version.")
     def "parses plugins with different notations"() {
         when:
         parse('plugin-notations')
@@ -239,41 +237,10 @@ class TomlCatalogFileParserTest extends Specification {
                 require '1.6'
             }
         }
-        hasPlugin('with-rich1') {
-            withId 'org.example'
-            withVersion {
-                prefer '1.0'
-            }
-        }
-        hasPlugin('with-rich2') {
-            withId 'org.example'
-            withVersion {
-                prefer '1.0'
-            }
-        }
-        hasPlugin('with-rich3') {
+        hasPlugin('with-require') {
             withId 'org.example'
             withVersion {
                 require '1.0'
-            }
-        }
-        hasPlugin('with-rich4') {
-            withId 'org.example'
-            withVersion {
-                strictly '1.0'
-            }
-        }
-        hasPlugin('with-rich5') {
-            withId 'org.example'
-            withVersion {
-                rejectAll()
-            }
-        }
-        hasPlugin('with-rich6') {
-            withId 'org.example'
-            withVersion {
-                require '1.0'
-                reject '1.1', '1.2'
             }
         }
         hasPlugin('indirect') {

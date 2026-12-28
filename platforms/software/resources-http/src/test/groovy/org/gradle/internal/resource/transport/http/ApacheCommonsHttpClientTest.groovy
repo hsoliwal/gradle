@@ -27,8 +27,8 @@ import org.apache.http.protocol.HttpContext
 import org.apache.http.ssl.SSLContexts
 import org.gradle.api.internal.DocumentationRegistry
 import org.gradle.internal.resource.HttpErrorStatusCodeException
+import org.gradle.test.fixtures.lifecycle.Rule
 import org.gradle.util.SetSystemProperties
-import org.junit.Rule
 import spock.lang.Issue
 import spock.lang.Specification
 
@@ -92,19 +92,6 @@ class ApacheCommonsHttpClientTest extends Specification {
         e.cause instanceof HttpErrorStatusCodeException
         1 * response.close()
         1 * response.entity.content.close()
-    }
-
-    def "stripping user credentials removes username and password"() {
-        given:
-        def uri = new URI("https", "admin:password", "foo.example", 80, null, null, null)
-
-        when:
-        def strippedUri = ApacheCommonsHttpClient.stripUserCredentials(uri)
-
-        then:
-        strippedUri.userInfo == null
-        strippedUri.scheme == "https"
-        strippedUri.host == "foo.example"
     }
 
     def "parseRFC9457Response extracts detail field"() {

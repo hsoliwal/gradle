@@ -18,10 +18,10 @@
 package org.gradle.integtests.resource.s3.maven
 
 import org.gradle.integtests.resource.s3.AbstractS3DependencyResolutionTest
+import org.gradle.test.fixtures.lifecycle.Rule
 import org.gradle.test.fixtures.server.http.TestProxyServer
 import org.gradle.integtests.resource.s3.fixtures.MavenS3Module
 import org.gradle.util.SetSystemProperties
-import org.junit.Rule
 
 class MavenS3ProxiedRepoIntegrationTest extends AbstractS3DependencyResolutionTest {
 
@@ -37,9 +37,6 @@ class MavenS3ProxiedRepoIntegrationTest extends AbstractS3DependencyResolutionTe
     def setup() {
         proxyServer.start()
         module = getMavenS3Repo().module("org.gradle", "test", artifactVersion)
-        executer.beforeExecute {
-            executer.withArgument("-Daws.java.v1.disableDeprecationAnnouncement=true")
-        }
     }
 
     def "should proxy requests using HTTP system proxy settings"() {

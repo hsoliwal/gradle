@@ -96,6 +96,7 @@ class StartParameterInternalMutationInstrumentationTest extends Specification {
         "setProjectCacheDir(File)",
         "setProjectDir(File)",
         "setProjectProperties(Map)",
+        "setContinueOnVerificationFailure(boolean)",
         "setPropertyUpgradeReportEnabled(boolean)",
         "setRefreshDependencies(boolean)",
         "setRefreshKeys(boolean)",
@@ -141,6 +142,7 @@ class StartParameterInternalMutationInstrumentationTest extends Specification {
     private static final List<String> READS = [
         "equals(Object)",
         "getAllInitScripts()",
+        "getAllInitScripts(Consumer)",
         "getConfigurationCache()",
         "getConfigurationCacheEntriesPerKey()",
         "getConfigurationCacheHeapDumpDir()",
@@ -201,6 +203,7 @@ class StartParameterInternalMutationInstrumentationTest extends Specification {
         "isParallelProjectExecutionEnabled()",
         "isProblemReportGenerationEnabled()",
         "isProfile()",
+        "isContinueOnVerificationFailure()",
         "isPropertyUpgradeReportEnabled()",
         "isRefreshDependencies()",
         "isRefreshKeys()",

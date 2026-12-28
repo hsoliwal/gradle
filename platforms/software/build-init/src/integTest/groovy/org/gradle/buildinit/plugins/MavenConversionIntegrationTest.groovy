@@ -23,6 +23,7 @@ import org.gradle.buildinit.plugins.internal.modifiers.BuildInitDsl
 import org.gradle.integtests.fixtures.DefaultTestExecutionResult
 import org.gradle.integtests.fixtures.TestResources
 import org.gradle.test.fixtures.file.TestFile
+import org.gradle.test.fixtures.lifecycle.Rule
 import org.gradle.test.fixtures.server.http.HttpServer
 import org.gradle.test.fixtures.server.http.MavenHttpModule
 import org.gradle.test.fixtures.server.http.MavenHttpRepository
@@ -30,7 +31,6 @@ import org.gradle.test.fixtures.server.http.PomHttpArtifact
 import org.gradle.util.GradleVersion
 import org.gradle.util.SetSystemProperties
 import org.gradle.util.internal.TextUtil
-import org.junit.Rule
 import spock.lang.Issue
 
 abstract class MavenConversionIntegrationTest extends AbstractInitIntegrationSpec {
@@ -56,6 +56,8 @@ abstract class MavenConversionIntegrationTest extends AbstractInitIntegrationSpe
          * creating multiple ProjectBuildingRequest.
          * */
         m2.generateUserSettingsFile(m2.mavenRepo())
+        // Without this the build does not read that settings file, and the conversion fills the developer's own ~/.m2/repository
+        using m2
     }
 
     def "multiModule init with incubating"() {
@@ -637,7 +639,7 @@ ${TextUtil.indent(dependencies.collect { it.asString(dsl) }.join("\n"), "    ")}
 
         then:
         dsl.getBuildFile().text.contains("compileOnly libs.junit.junit") || dsl.getBuildFile().text.contains('compileOnly(libs.junit.junit)')
-        dsl.getVersionCatalogFile().text.contains('junit-junit = "4.13.1"')
+        dsl.getVersionCatalogFile().text.contains('junit-junit = "4.13.2"')
         dsl.getVersionCatalogFile().text.contains('junit-junit = { module = "junit:junit", version.ref = "junit-junit" }')
 
         targetDir.file("build/libs/myThing-0.0.1-SNAPSHOT.jar").exists()
@@ -751,7 +753,7 @@ ${TextUtil.indent(dependencies.collect { it.asString(dsl) }.join("\n"), "    ")}
         when:
         libRequest(repo, "commons-lang", "commons-lang", 2.6)
         // Required for the 'webinar-impl' project's POM
-        libRequest(repo, "junit", "junit", "4.13.1")
+        libRequest(repo, "junit", "junit", "4.13.2")
         // Required for the 'webinar-war' project's POM
         libRequest(repo, "junit", "junit", "3.8.1")
         libRequest(repo, "org.hamcrest", "hamcrest-core", 1.3)
@@ -987,6 +989,42 @@ Root project 'webinar-parent'
     static libRequest(MavenHttpRepository repo, String group, String name, Object version) {
         MavenHttpModule module = repo.module(group, name, version as String)
         module.allowAll()
+    }
+
+    @Issue("https://github.com/gradle/gradle/issues/20596")
+    def "resolves the libraries for the conversion through the Maven settings mirror"() {
+        given:
+        resources.maybeCopy('MavenConversionIntegrationTest/singleModule')
+        server.start()
+        // The mirror serves an empty directory, so it answers every request with "not found"
+        server.allowGetOrHead("/mirror", file("empty-mirror").createDir())
+        def mirrorUrl = "${server.uri}/mirror"
+        m2.withCentralMirror(mirrorUrl)
+
+        when:
+        executer.withArgument("-Dorg.gradle.mirror.maven.settings=true")
+        fails 'init', '--dsl', scriptDsl.id as String
+
+        then: "init asked the mirror, and only the mirror, for its libraries"
+        failure.assertHasErrorOutput("Could not find org.apache.maven:maven-core:")
+        failure.assertHasErrorOutput("${mirrorUrl}/org/apache/maven/maven-core/")
+        failure.assertNotOutput("repo.maven.apache.org")
+    }
+
+    @Issue("https://github.com/gradle/gradle/issues/20596")
+    def "turns on Maven mirror settings in the converted build when the conversion ran with them"() {
+        given:
+        resources.maybeCopy('MavenConversionIntegrationTest/singleModule')
+
+        when:
+        executer.withArgument("-Dorg.gradle.mirror.maven.settings=true")
+        run 'init', '--dsl', scriptDsl.id as String
+
+        then:
+        gradlePropertiesGenerated {
+            assertConfigurationCacheEnabled()
+            assertMavenMirrorSettingsEnabled()
+        }
     }
 
     def withSharedResources() {

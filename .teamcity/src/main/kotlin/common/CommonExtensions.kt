@@ -117,6 +117,7 @@ fun BuildType.applyDefaultSettings(
         """
         *.psoutput => $HIDDEN_ARTIFACT_DESTINATION
         *.threaddump => $HIDDEN_ARTIFACT_DESTINATION
+        **/*.hprof => $HIDDEN_ARTIFACT_DESTINATION/heapdumps
         build/report-* => $HIDDEN_ARTIFACT_DESTINATION
         build/tmp/teŝt files/** => $HIDDEN_ARTIFACT_DESTINATION/teŝt-files
         build/errorLogs/** => $HIDDEN_ARTIFACT_DESTINATION/errorLogs
@@ -201,9 +202,11 @@ fun BuildType.paramsForBuildToolBuild(
     }
 }
 
-fun BuildStep.onlyRunOnGitHubMergeQueueBranch() {
+const val RETRY_REQUESTED_PARAMETER = "retry.requested"
+
+fun BuildStep.onlyRunWhenRetryRequested() {
     conditions {
-        matches("teamcity.build.branch", "gh-readonly-queue/.*")
+        equals(RETRY_REQUESTED_PARAMETER, "true")
     }
 }
 
@@ -335,7 +338,7 @@ fun BuildSteps.killProcessStep(
             }
         skipConditionally(buildType)
         if (mode == KILL_ALL_GRADLE_PROCESSES && buildType is FunctionalTest) {
-            onlyRunOnGitHubMergeQueueBranch()
+            onlyRunWhenRetryRequested()
         }
     }
 }

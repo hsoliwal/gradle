@@ -16,9 +16,9 @@
 
 package org.gradle.api.publish.ivy
 
+import org.gradle.test.fixtures.lifecycle.Rule
 import org.gradle.test.fixtures.server.sftp.IvySftpRepository
 import org.gradle.test.fixtures.server.sftp.SFTPServer
-import org.junit.Rule
 
 class IvyPublishSftpIntegrationTest extends AbstractIvyPublishIntegTest {
 
@@ -30,6 +30,7 @@ class IvyPublishSftpIntegrationTest extends AbstractIvyPublishIntegTest {
     }
 
     def setup() {
+        server.trustHostKey(executer)
         // SFTP test fixture does not handle parallel resolution requests
         executer.beforeExecute {
             it.withArgument("--max-workers=1")

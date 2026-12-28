@@ -25,7 +25,8 @@ import org.gradle.cache.FineGrainedCacheCleanupStrategy
 import org.gradle.cache.internal.filelock.DefaultLockOptions
 import org.gradle.test.fixtures.file.TestFile
 import org.gradle.test.fixtures.file.TestNameTestDirectoryProvider
-import org.junit.Rule
+import org.gradle.test.fixtures.lifecycle.Rule
+import org.jspecify.annotations.NonNull
 import spock.lang.AutoCleanup
 import spock.lang.Specification
 import spock.lang.Subject
@@ -51,7 +52,7 @@ class DefaultFineGrainedPersistentCacheTest extends Specification {
         CacheCleanupStrategy getCleanupStrategy() {
             return new CacheCleanupStrategy() {
                 @Override
-                void clean(CleanableStore store, Instant lastCleanupTime) {
+                void clean(@NonNull CleanableStore store, @NonNull Instant lastCleanupTime) {
                     cleanupAction.clean(store, null)
                 }
 

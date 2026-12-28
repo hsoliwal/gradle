@@ -41,6 +41,7 @@ include::troubleshooting.adoc[leveloffset=+2]
 include::installation.adoc[leveloffset=+2]
 
 // Upgrading Gradle
+include::upgrading_major_version_10.adoc[leveloffset=+2]
 include::upgrading_version_9.adoc[leveloffset=+2]
 include::upgrading_major_version_9.adoc[leveloffset=+2]
 include::upgrading_version_8.adoc[leveloffset=+2]
@@ -292,7 +293,6 @@ include::dependency_management_for_java_projects.adoc[leveloffset=+2]
 
 include::building_cpp_projects.adoc[leveloffset=+2]
 include::cpp_testing.adoc[leveloffset=+2]
-include::native_software.adoc[leveloffset=+2]
 
 == SWIFT BUILDS
 

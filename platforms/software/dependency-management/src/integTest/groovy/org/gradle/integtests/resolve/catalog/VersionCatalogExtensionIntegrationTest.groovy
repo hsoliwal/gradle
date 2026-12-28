@@ -2176,8 +2176,6 @@ Second: 1.1"""
                         plugin('greeter', 'com.acme.greeter').version('1.4')
                         plugin('greeter2', 'com.acme.greeter2').version {
                             require "1.0.0"
-                            prefer "1.1.0"
-                            reject "1.0.5"
                         }
                     }
                 }
@@ -2214,14 +2212,6 @@ Second: 1.1"""
         """
 
         when:
-        executer.expectDocumentedDeprecationWarning(
-            "Declaring a plugin version in a version catalog with constraints other than a required version. " +
-                "This behavior has been deprecated. " +
-                "This will fail with an error in Gradle 10. " +
-                "Plugin 'greeter2' in catalog 'libs' declares version '{require 1.0.0; prefer 1.1.0; reject 1.0.5}', but only the required version is used when resolving a plugin. " +
-                "Declare the plugin version using only a required version. " +
-                "Consult the upgrading guide for further information: https://docs.gradle.org/current/userguide/upgrading_version_9.html#version_catalog_plugin_non_required_versions"
-        )
         run 'printCatalog'
 
         then:
@@ -2231,12 +2221,7 @@ Second: 1.1"""
         outputContains "Found dependency: 'org:test3'."
         outputContains "Found bundle: '[org:test:1.0, org:test2:{require 1.0.0; prefer 1.1.0; reject 1.0.5}]'."
         outputContains "Found plugin: 'com.acme.greeter:1.4'."
-        outputContains "Found plugin: 'com.acme.greeter2:{require 1.0.0; prefer 1.1.0; reject 1.0.5}'."
-        verifyAll(receivedProblem) {
-            severity == Severity.WARNING
-            fqid == 'Gradle:Deprecation:Non-required plugin version in version catalog'
-            definition.id.displayName == 'Non-required plugin version in version catalog'
-        }
+        outputContains "Found plugin: 'com.acme.greeter2:1.0.0'."
     }
 
     @Issue("https://github.com/gradle/gradle/issues/17874")
@@ -2401,5 +2386,49 @@ Second: 1.1"""
         'name'    | 'lib'     | 'Invalid version catalog dependency notation' | "library('lib', 'g:n <payload>:1.0')"
         'version' | 'lib'     | 'Invalid version notation in version catalog' | "library('lib', 'g:n:1.0 <payload>')"
         'branch'  | 'lib'     | 'Invalid version notation in version catalog' | "library('lib', 'g', 'n').version { branch = 'b <payload>' }"
+    }
+
+    def "#entry of #alias declared in the settings DSL cannot be a path"() {
+        settingsFile << """
+            dependencyResolutionManagement {
+                versionCatalogs {
+                    libs {
+                        ${declaration}
+                    }
+                }
+            }
+        """
+
+        when:
+        fails 'help'
+
+        then:
+        verifyAll(receivedProblem) {
+            fqid == "Dependencies:Declaration:$problem"
+            contextualLabel == "In version catalog libs, on alias '$alias' $entry '1.0/../lib' cannot contain '/'"
+        }
+
+        where:
+        entry     | alias     | problem                                       | declaration
+        'version' | 'example' | 'Invalid version notation in version catalog' | "version('example', '1.0/../lib'); library('lib', 'g', 'n').versionRef('example')"
+        'group'   | 'lib'     | 'Invalid version catalog dependency notation' | "library('lib', '1.0/../lib', 'n').version('1.0')"
+        'name'    | 'lib'     | 'Invalid version catalog dependency notation' | "library('lib', 'g', '1.0/../lib').version('1.0')"
+        'version' | 'lib'     | 'Invalid version notation in version catalog' | "library('lib', 'g', 'n').version('1.0/../lib')"
+        'version' | 'plug'    | 'Invalid version notation in version catalog' | "plugin('plug', 'p').version('1.0/../lib')"
+    }
+
+    def "branch of a version can be a path"() {
+        settingsFile << """
+            dependencyResolutionManagement {
+                versionCatalogs {
+                    libs {
+                        library('lib', 'g', 'n').version { branch = 'feature/thing' }
+                    }
+                }
+            }
+        """
+
+        expect:
+        succeeds 'help'
     }
 }
