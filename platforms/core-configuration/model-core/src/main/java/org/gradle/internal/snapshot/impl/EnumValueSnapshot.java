@@ -62,12 +62,13 @@ public class EnumValueSnapshot implements ValueSnapshot {
 
     @Override
     public void appendToHasher(Hasher hasher) {
+        ValueSnapshotType.ENUM.appendTo(hasher);
         hasher.putString(className);
         hasher.putString(name);
     }
 
     @Override
-    public boolean equals(Object obj) {
+    public boolean equals(@Nullable Object obj) {
         if (obj == this) {
             return true;
         }

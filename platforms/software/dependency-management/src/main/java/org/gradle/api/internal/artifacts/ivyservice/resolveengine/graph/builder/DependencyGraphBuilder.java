@@ -18,14 +18,15 @@ package org.gradle.api.internal.artifacts.ivyservice.resolveengine.graph.builder
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Iterables;
 import com.google.common.collect.Lists;
-import com.google.common.collect.Sets;
 import it.unimi.dsi.fastutil.longs.Long2IntMap;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import org.apache.commons.lang3.tuple.ImmutablePair;
 import org.apache.commons.lang3.tuple.Pair;
 import org.gradle.api.GradleException;
+import org.gradle.api.artifacts.component.ComponentIdentifier;
 import org.gradle.api.artifacts.component.ComponentSelector;
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier;
 import org.gradle.api.artifacts.component.ModuleComponentSelector;
 import org.gradle.api.internal.artifacts.ComponentSelectorConverter;
 import org.gradle.api.internal.artifacts.ResolvedVersionConstraint;
@@ -46,8 +47,6 @@ import org.gradle.api.internal.artifacts.ivyservice.resolveengine.graph.conflict
 import org.gradle.api.internal.artifacts.ivyservice.resolveengine.graph.conflicts.VersionConflictException;
 import org.gradle.api.internal.attributes.AttributeSchemaServices;
 import org.gradle.api.internal.attributes.AttributesFactory;
-import org.gradle.api.internal.attributes.immutable.ImmutableAttributesSchema;
-import org.gradle.api.internal.attributes.matching.AttributeMatcher;
 import org.gradle.api.specs.Spec;
 import org.gradle.internal.component.local.model.LocalComponentGraphResolveState;
 import org.gradle.internal.component.local.model.LocalVariantGraphResolveState;
@@ -58,6 +57,7 @@ import org.gradle.internal.component.model.GraphVariantSelector;
 import org.gradle.internal.component.model.VariantGraphResolveMetadata;
 import org.gradle.internal.component.resolution.failure.ResolutionFailureHandler;
 import org.gradle.internal.component.resolution.failure.exception.AbstractResolutionFailureException;
+import org.gradle.internal.component.resolution.failure.type.DynamicVersionsDisallowedFailure;
 import org.gradle.internal.operations.BuildOperationExecutor;
 import org.gradle.internal.resolve.ModuleVersionResolveException;
 import org.gradle.internal.resolve.resolver.ComponentMetaDataResolver;
@@ -72,7 +72,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashSet;
-import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Set;
@@ -315,7 +315,6 @@ public class DependencyGraphBuilder {
         ConflictResolution conflictResolution,
         ResolutionParameters.FailureResolutions failureResolutions
     ) {
-        ImmutableAttributesSchema consumerSchema = resolveState.getConsumerSchema();
         for (ModuleResolveState module : resolveState.getModules()) {
             ComponentState selected = module.getSelected();
             if (selected != null) {
@@ -335,14 +334,12 @@ public class DependencyGraphBuilder {
                     }
                     if (module.isVirtualPlatform()) {
                         attachMultipleForceOnPlatformFailureToEdges(module);
-                    } else if (selected.hasMoreThanOneSelectedNodeUsingVariantAwareResolution()) {
-                        validateMultipleNodeSelection(consumerSchema, module, selected, resolutionFailureHandler, resolveState.getAttributeSchemaServices());
                     }
                     if (denyDynamicSelectors) {
-                        validateDynamicSelectors(selected);
+                        validateDynamicSelectors(selected, resolutionFailureHandler);
                     }
                     if (denyChangingModules) {
-                        validateChangingVersions(selected);
+                        validateChangingVersions(selected, resolutionFailureHandler);
                     }
                     if (conflictResolution == ConflictResolution.strict) {
                         validateVersionConflicts(selected, failureResolutions);
@@ -451,19 +448,19 @@ public class DependencyGraphBuilder {
         return false;
     }
 
-    private static void validateDynamicSelectors(ComponentState selected) {
+    private static void validateDynamicSelectors(ComponentState selected, ResolutionFailureHandler resolutionFailureHandler) {
         List<SelectorState> selectors = ImmutableList.copyOf(selected.getModule().getSelectors());
         if (!selectors.isEmpty()) {
             if (selectors.stream().allMatch(DependencyGraphBuilder::isDynamic)) {
                 // when all selectors are dynamic, result is undoubtedly unstable
-                markDeniedDynamicVersions(selected);
+                failDeniedDynamicVersions(selected, selectors, resolutionFailureHandler);
             } else if (selectors.stream().anyMatch(DependencyGraphBuilder::isDynamic)) {
-                checkIfDynamicVersionAllowed(selected, selectors);
+                checkIfDynamicVersionAllowed(selected, selectors, resolutionFailureHandler);
             }
         }
     }
 
-    private static void checkIfDynamicVersionAllowed(ComponentState selected, List<SelectorState> selectors) {
+    private static void checkIfDynamicVersionAllowed(ComponentState selected, List<SelectorState> selectors, ResolutionFailureHandler resolutionFailureHandler) {
         String version = selected.getVersion();
         // There must be at least one non dynamic selector agreeing with the selection
         // for the resolution result to be stable
@@ -484,34 +481,96 @@ public class DependencyGraphBuilder {
             }
         }
         if (!accept) {
-            markDeniedDynamicVersions(selected);
+            failDeniedDynamicVersions(selected, selectors, resolutionFailureHandler);
         }
     }
 
-    private static void markDeniedDynamicVersions(ComponentState cs) {
-        for (NodeState node : cs.getNodes()) {
-            List<EdgeState> incomingEdges = node.getIncomingEdges();
-            for (EdgeState incomingEdge : incomingEdges) {
-                ComponentSelector selector = incomingEdge.getSelector().getComponentSelector();
-                incomingEdge.failWith(new ModuleVersionResolveException(selector, () ->
-                    String.format("Could not resolve %s: Resolution strategy disallows usage of dynamic versions", selector)));
+    private static void failDeniedDynamicVersions(ComponentState selected, List<SelectorState> selectors, ResolutionFailureHandler resolutionFailureHandler) {
+        // Check nodes first, as reading metadata may resolve it
+        if (selected.getNodes().isEmpty()) {
+            return;
+        }
+        ComponentGraphResolveMetadata metadata = selected.getMetadataOrNull();
+        if (metadata == null) {
+            return;
+        }
+        String version = selected.getVersion();
+        boolean selectedVersionAcceptedByStaticVersion = false;
+        Set<String> dynamicSelectors = new LinkedHashSet<>();
+        Set<String> neverAllowedSelectors = new LinkedHashSet<>();
+        for (SelectorState selector : selectors) {
+            ResolvedVersionConstraint versionConstraint = selector.getVersionConstraint();
+            if (versionConstraint == null) {
+                continue;
+            }
+            if (versionConstraint.isDynamic()) {
+                String displayName = selector.getComponentSelector().getDisplayName();
+                dynamicSelectors.add(displayName);
+                if (!versionConstraint.canBeStable()) {
+                    neverAllowedSelectors.add(displayName);
+                }
+            } else if (versionConstraint.accepts(version)) {
+                selectedVersionAcceptedByStaticVersion = true;
             }
         }
-    }
-
-    private static void validateChangingVersions(ComponentState selected) {
-        ComponentGraphResolveMetadata metadata = selected.getMetadataOrNull();
-        boolean moduleIsChanging = metadata != null && metadata.isChanging();
+        // Find where the never allowed selectors are declared: in the build, or in the metadata of external components
+        boolean neverAllowedVersionDeclaredInBuild = false;
+        Set<DynamicVersionsDisallowedFailure.TransitiveSelector> transitiveNeverAllowedSelectors = new LinkedHashSet<>();
         for (NodeState node : selected.getNodes()) {
-            List<EdgeState> incomingEdges = node.getIncomingEdges();
-            for (EdgeState incomingEdge : incomingEdges) {
-                if (moduleIsChanging || incomingEdge.getDependencyMetadata().isChanging()) {
-                    ComponentSelector selector = incomingEdge.getSelector().getComponentSelector();
-                    incomingEdge.failWith(new ModuleVersionResolveException(selector, () ->
-                        String.format("Could not resolve %s: Resolution strategy disallows usage of changing versions", selector)));
+            for (EdgeState incomingEdge : node.getIncomingEdges()) {
+                String displayName = incomingEdge.getSelector().getComponentSelector().getDisplayName();
+                if (neverAllowedSelectors.contains(displayName)) {
+                    ComponentIdentifier from = incomingEdge.getFrom().getComponent().getComponentId();
+                    if (from instanceof ModuleComponentIdentifier) {
+                        transitiveNeverAllowedSelectors.add(new DynamicVersionsDisallowedFailure.TransitiveSelector(displayName, from.getDisplayName()));
+                    } else {
+                        neverAllowedVersionDeclaredInBuild = true;
+                    }
                 }
             }
         }
+        if (!neverAllowedSelectors.isEmpty() && transitiveNeverAllowedSelectors.isEmpty()) {
+            // Selectors without an incoming edge, such as constraints, are treated as declared in the build
+            neverAllowedVersionDeclaredInBuild = true;
+        }
+        AbstractResolutionFailureException failure = resolutionFailureHandler.dynamicVersionsDisallowedFailure(
+            metadata, nodeMetadatas(selected), ImmutableList.copyOf(dynamicSelectors), ImmutableList.copyOf(neverAllowedSelectors),
+            neverAllowedVersionDeclaredInBuild, ImmutableList.copyOf(transitiveNeverAllowedSelectors), selectedVersionAcceptedByStaticVersion
+        );
+        for (NodeState node : selected.getNodes()) {
+            for (EdgeState incomingEdge : node.getIncomingEdges()) {
+                incomingEdge.failWith(failure);
+            }
+        }
+    }
+
+    private static void validateChangingVersions(ComponentState selected, ResolutionFailureHandler resolutionFailureHandler) {
+        // Check nodes first, as reading metadata may resolve it
+        if (selected.getNodes().isEmpty()) {
+            return;
+        }
+        ComponentGraphResolveMetadata metadata = selected.getMetadataOrNull();
+        if (metadata == null) {
+            return;
+        }
+        boolean moduleIsChanging = metadata.isChanging();
+        AbstractResolutionFailureException failure = null;
+        for (NodeState node : selected.getNodes()) {
+            for (EdgeState incomingEdge : node.getIncomingEdges()) {
+                if (moduleIsChanging || incomingEdge.getDependencyMetadata().isChanging()) {
+                    if (failure == null) {
+                        failure = resolutionFailureHandler.changingVersionsDisallowedFailure(metadata, nodeMetadatas(selected));
+                    }
+                    incomingEdge.failWith(failure);
+                }
+            }
+        }
+    }
+
+    private static Set<VariantGraphResolveMetadata> nodeMetadatas(ComponentState selected) {
+        return selected.getNodes().stream()
+            .map(NodeState::getMetadata)
+            .collect(Collectors.toSet());
     }
 
     /**
@@ -546,49 +605,6 @@ public class DependencyGraphBuilder {
         );
 
         return new ImmutablePair<>(conflict, failureResolutions.forVersionConflict(conflict));
-    }
-
-    /**
-     * Validates that all selected nodes of a single component have compatible attributes,
-     * when using variant aware resolution.
-     */
-    private static void validateMultipleNodeSelection(
-        ImmutableAttributesSchema consumerSchema,
-        ModuleResolveState module,
-        ComponentState selected,
-        ResolutionFailureHandler resolutionFailureHandler,
-        AttributeSchemaServices attributeSchemaServices
-    ) {
-        Set<NodeState> selectedNodes = selected.getNodes().stream()
-            .filter(n -> n.isSelected() && !n.isAttachedToVirtualPlatform() && !n.hasShadowedCapability() && !n.isRejectedForCapabilityConflict())
-            .collect(Collectors.toSet());
-
-        if (selectedNodes.size() < 2) {
-            return;
-        }
-
-        Set<Set<NodeState>> combinations = Sets.combinations(selectedNodes, 2);
-        Set<NodeState> incompatibleNodes = new HashSet<>();
-
-        AttributeMatcher matcher = attributeSchemaServices.getMatcher(consumerSchema, selected.getMetadata().getAttributesSchema());
-        for (Set<NodeState> combination : combinations) {
-            Iterator<NodeState> it = combination.iterator();
-            NodeState first = it.next();
-            NodeState second = it.next();
-
-            if (!matcher.areMutuallyCompatible(first.getMetadata().getAttributes(), second.getMetadata().getAttributes())) {
-                incompatibleNodes.add(first);
-                incompatibleNodes.add(second);
-            }
-        }
-
-        if (!incompatibleNodes.isEmpty()) {
-            Set<VariantGraphResolveMetadata> incompatibleNodeMetadatas = incompatibleNodes.stream()
-                .map(NodeState::getMetadata)
-                .collect(Collectors.toSet());
-            AbstractResolutionFailureException variantsSelectionException = resolutionFailureHandler.incompatibleMultipleNodesValidationFailure(matcher, selected.getMetadata(), incompatibleNodeMetadatas);
-            module.visitIncomingEdges(edge -> edge.failWith(variantsSelectionException));
-        }
     }
 
     private static void attachMultipleForceOnPlatformFailureToEdges(ModuleResolveState module) {

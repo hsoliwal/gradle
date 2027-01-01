@@ -19,6 +19,7 @@ package org.gradle.api.internal.tasks.testing;
 import com.google.common.base.Preconditions;
 import org.gradle.api.internal.tasks.testing.results.DefaultTestResult;
 import org.gradle.api.internal.tasks.testing.results.TestListenerInternal;
+import org.gradle.api.internal.tasks.testing.retry.TestRetrySelector;
 import org.gradle.api.tasks.testing.TestFailure;
 import org.gradle.api.tasks.testing.TestFailureDetails;
 import org.gradle.api.tasks.testing.TestMetadataEvent;
@@ -41,11 +42,16 @@ class DefaultTestEventReporter implements TestEventReporterInternal {
     protected final TestResultState testResultState;
 
     private long startTime;
+    private boolean retried;
 
     DefaultTestEventReporter(TestListenerInternal listener, TestDescriptorInternal testDescriptor, TestResultState testResultState) {
         this.listener = listener;
         this.testDescriptor = testDescriptor;
         this.testResultState = testResultState;
+    }
+
+    protected long getStartTime() {
+        return startTime;
     }
 
     /**
@@ -83,6 +89,18 @@ class DefaultTestEventReporter implements TestEventReporterInternal {
         Preconditions.checkNotNull(logTime, "logTime can not be null!");
         Preconditions.checkNotNull(values, "Metadata can not be null!");
         Preconditions.checkArgument(!values.isEmpty(), "Metadata can not be empty!");
+        // Groovy callers can pass a map whose keys or values are not strings despite the declared type
+        for (Map.Entry<?, ?> entry : values.entrySet()) {
+            Object key = entry.getKey();
+            Object value = entry.getValue();
+            if (!(key instanceof String)) {
+                throw new IllegalArgumentException("Metadata keys must be strings, got " + key);
+            }
+            Preconditions.checkNotNull(value, "Metadata value can not be null!");
+            if (!(value instanceof String)) {
+                throw new IllegalArgumentException("Metadata value for key '" + key + "' must be a string, got " + value.getClass().getName());
+            }
+        }
 
         listener.metadata(testDescriptor, new DefaultTestKeyValueDataEvent(logTime, new LinkedHashMap<>(values)));
     }
@@ -93,11 +111,21 @@ class DefaultTestEventReporter implements TestEventReporterInternal {
     }
 
     @Override
+    public void markRetried() {
+        retried = true;
+    }
+
+    private TestCompleteEvent completeEvent(Instant endTime, TestResult.ResultType resultType) {
+        TestCompleteEvent completeEvent = new TestCompleteEvent(endTime.toEpochMilli(), resultType);
+        return retried ? completeEvent.asRetried() : completeEvent;
+    }
+
+    @Override
     public void succeeded(Instant endTime) {
         if (!isComposite()) {
             testResultState.incrementSuccessfulCount();
         }
-        listener.completed(testDescriptor, new DefaultTestResult(TestResult.ResultType.SUCCESS, startTime, endTime.toEpochMilli(), testResultState.getTotalCount(), testResultState.getSuccessfulCount(), testResultState.getFailureCount(), Collections.emptyList(), null), new TestCompleteEvent(endTime.toEpochMilli(), TestResult.ResultType.SUCCESS));
+        listener.completed(testDescriptor, new DefaultTestResult(TestResult.ResultType.SUCCESS, startTime, endTime.toEpochMilli(), testResultState.getTotalCount(), testResultState.getSuccessfulCount(), testResultState.getFailureCount(), Collections.emptyList(), null, retried), completeEvent(endTime, TestResult.ResultType.SUCCESS));
     }
 
     @Override
@@ -107,13 +135,13 @@ class DefaultTestEventReporter implements TestEventReporterInternal {
 
     @Override
     public void skipped(Instant endTime, @Nullable TestFailure assumptionFailure) {
-        listener.completed(testDescriptor, new DefaultTestResult(TestResult.ResultType.SKIPPED, startTime, endTime.toEpochMilli(), testResultState.getTotalCount(), testResultState.getSuccessfulCount(), testResultState.getFailureCount(), Collections.emptyList(), assumptionFailure), new TestCompleteEvent(endTime.toEpochMilli(), TestResult.ResultType.SKIPPED));
+        listener.completed(testDescriptor, new DefaultTestResult(TestResult.ResultType.SKIPPED, startTime, endTime.toEpochMilli(), testResultState.getTotalCount(), testResultState.getSuccessfulCount(), testResultState.getFailureCount(), Collections.emptyList(), assumptionFailure, retried), completeEvent(endTime, TestResult.ResultType.SKIPPED));
     }
 
     @Override
     public void failed(Instant endTime, String message, String additionalContent) {
         TestFailureDetails failureDetails = new AssertionFailureDetails(message, Throwable.class.getName(), additionalContent, null, null);
-        TestFailure testFailure = new DefaultTestFailure(new Throwable(message), failureDetails, Collections.emptyList());
+        TestFailure testFailure = new DefaultTestFailure(new Throwable(message), failureDetails, Collections.emptyList(), TestRetrySelector.notRetryable());
         failed(endTime, Collections.singletonList(testFailure));
     }
 
@@ -122,7 +150,8 @@ class DefaultTestEventReporter implements TestEventReporterInternal {
         if (!isComposite()) {
             testResultState.incrementFailureCount();
         }
-        listener.completed(testDescriptor, new DefaultTestResult(TestResult.ResultType.FAILURE, startTime, endTime.toEpochMilli(), testResultState.getTotalCount(), testResultState.getSuccessfulCount(), testResultState.getFailureCount(), failures, null), new TestCompleteEvent(endTime.toEpochMilli(), TestResult.ResultType.FAILURE));
+        testResultState.markFailed();
+        listener.completed(testDescriptor, new DefaultTestResult(TestResult.ResultType.FAILURE, startTime, endTime.toEpochMilli(), testResultState.getTotalCount(), testResultState.getSuccessfulCount(), testResultState.getFailureCount(), failures, null, retried), completeEvent(endTime, TestResult.ResultType.FAILURE));
     }
 
     @Override

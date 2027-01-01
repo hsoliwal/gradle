@@ -53,7 +53,7 @@ public class ImmutableManagedValueSnapshot implements ValueSnapshot {
     }
 
     @Override
-    public boolean equals(Object obj) {
+    public boolean equals(@Nullable Object obj) {
         if (obj == this) {
             return true;
         }
@@ -71,6 +71,7 @@ public class ImmutableManagedValueSnapshot implements ValueSnapshot {
 
     @Override
     public void appendToHasher(Hasher hasher) {
+        ValueSnapshotType.IMMUTABLE_MANAGED.appendTo(hasher);
         hasher.putString(className);
         if (value != null) {
             hasher.putString(value);

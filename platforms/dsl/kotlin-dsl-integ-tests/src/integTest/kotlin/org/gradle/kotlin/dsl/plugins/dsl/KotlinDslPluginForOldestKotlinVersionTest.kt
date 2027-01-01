@@ -28,31 +28,13 @@ import org.junit.Test
  */
 class KotlinDslPluginForOldestKotlinVersionTest : AbstractKotlinIntegrationTest() {
 
-    private val oldestKotlinLanguageVersion = "2.0"
+    private val oldestKotlinLanguageVersion = "2.2"
 
     @Test
     @Requires(
         TestExecutionPreconditions.NotEmbeddedExecutor::class,
         reason = "Kotlin version leaks on the classpath when running embedded"
     )
-    fun `can build plugin for oldest supported Kotlin language version using last published plugin`() {
-
-        `can build plugin for oldest supported Kotlin language version`()
-    }
-
-    @Test
-    @Requires(
-        TestExecutionPreconditions.NotEmbeddedExecutor::class,
-        reason = "Kotlin version leaks on the classpath when running embedded"
-    )
-    fun `can build plugin for oldest supported Kotlin language version using locally built plugin`() {
-
-        doForceLocallyBuiltKotlinDslPlugins()
-
-        `can build plugin for oldest supported Kotlin language version`()
-    }
-
-    private
     fun `can build plugin for oldest supported Kotlin language version`() {
 
         withDefaultSettingsIn("producer")
@@ -72,7 +54,7 @@ class KotlinDslPluginForOldestKotlinVersionTest : AbstractKotlinIntegrationTest(
         withBuildScript("""plugins { id("some") }""")
         // emitted by both compilePluginsBlocks and compileKotlin
         repeat(2) {
-            executer.expectExternalDeprecatedMessage("    Language version $oldestKotlinLanguageVersion is deprecated and its support will be removed in a future version of Kotlin. Update the version to 2.2.")
+            executer.expectExternalDeprecatedMessage("    Language version $oldestKotlinLanguageVersion is deprecated and its support will be removed in a future version of Kotlin. Update the version to 2.3.")
         }
         build("help").apply {
             assertThat(output, containsString("some!"))

@@ -17,10 +17,10 @@
 package org.gradle.api.publish.maven
 
 import org.gradle.integtests.fixtures.publish.maven.AbstractMavenPublishIntegTest
+import org.gradle.test.fixtures.lifecycle.Rule
 import org.gradle.test.fixtures.server.sftp.MavenSftpRepository
 import org.gradle.test.fixtures.server.sftp.SFTPServer
 import org.gradle.test.fixtures.server.sftp.SftpArtifact
-import org.junit.Rule
 
 class MavenPublishSftpIntegrationTest extends AbstractMavenPublishIntegTest {
     @Rule
@@ -31,6 +31,7 @@ class MavenPublishSftpIntegrationTest extends AbstractMavenPublishIntegTest {
     }
 
     def setup() {
+        server.trustHostKey(executer)
         // SFTP test fixture does not handle parallel resolution requests
         executer.beforeExecute {
             it.withArgument("--max-workers=1")

@@ -17,8 +17,15 @@
 package org.gradle.internal.snapshot.impl;
 
 import com.google.common.collect.ImmutableSet;
+import org.gradle.internal.hash.HashCode;
 import org.gradle.internal.hash.Hashable;
 import org.gradle.internal.hash.Hasher;
+import org.gradle.internal.hash.Hashing;
+import org.jspecify.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 class AbstractSetSnapshot<T extends Hashable> implements Hashable {
     protected final ImmutableSet<T> elements;
@@ -35,20 +42,27 @@ class AbstractSetSnapshot<T extends Hashable> implements Hashable {
     public void appendToHasher(Hasher hasher) {
         hasher.putString("Set");
         hasher.putInt(elements.size());
+        // Sorted element hashes, as Set.equals() ignores the iteration order.
+        // Sets such as Set.of() also iterate in a different order in every JVM.
+        List<HashCode> elementHashes = new ArrayList<>(elements.size());
         for (T element : elements) {
-            element.appendToHasher(hasher);
+            elementHashes.add(Hashing.hashHashable(element));
+        }
+        Collections.sort(elementHashes);
+        for (HashCode elementHash : elementHashes) {
+            hasher.putHash(elementHash);
         }
     }
 
     @Override
-    public boolean equals(Object obj) {
+    public boolean equals(@Nullable Object obj) {
         if (obj == this) {
             return true;
         }
         if (obj == null || obj.getClass() != getClass()) {
             return false;
         }
-        AbstractSetSnapshot other = (AbstractSetSnapshot) obj;
+        AbstractSetSnapshot<?> other = (AbstractSetSnapshot<?>) obj;
         return elements.equals(other.elements);
     }
 

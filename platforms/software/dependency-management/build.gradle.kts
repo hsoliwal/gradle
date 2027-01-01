@@ -1,6 +1,7 @@
 plugins {
     id("gradlebuild.distribution.implementation-java")
     id("gradlebuild.cross-version-tests")
+    id("gradlebuild.kotlin-dsl-plugin-bundle-integ-tests")
 }
 
 description = """This project contains most of the dependency management logic of Gradle:
@@ -90,7 +91,7 @@ dependencies {
     testImplementation(testLibs.asmUtil)
     testImplementation(libs.commonsHttpclient)
     testImplementation(libs.groovyXml)
-    testImplementation(libs.jsoup)
+    testImplementation(testLibs.jsoup)
 
     testImplementation(testFixtures(projects.serialization))
     testImplementation(testFixtures(projects.baseServices))
@@ -170,6 +171,8 @@ gradleModule {
 }
 
 testFilesCleanup.reportOnly = true
+
+integTest.testJvmXmx = "1g"
 
 tasks.clean {
     val testFiles = layout.buildDirectory.dir("tmp/teŝt files")

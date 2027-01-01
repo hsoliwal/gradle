@@ -17,7 +17,6 @@ dependencies {
 
     api(libs.jspecify)
 
-    implementation(projects.io)
     implementation(projects.time)
 
     implementation(libs.fastutil)
@@ -54,3 +53,7 @@ gradleModule {
 }
 
 
+
+errorprone {
+    nullawayEnabled = true
+}
